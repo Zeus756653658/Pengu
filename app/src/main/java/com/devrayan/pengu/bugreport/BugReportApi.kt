@@ -134,11 +134,19 @@ class OkHttpBugReportApi(
                 val raw = resp.body.string()
                 if (!resp.isSuccessful) {
                     val parsedErr = runCatching { json.decodeFromString<ApiErrorEnvelope>(raw) }.getOrNull()
-                    val msg = parsedErr?.error?.ifBlank { null } ?: "Server returned HTTP ${resp.code}"
+                    val serverMsg = parsedErr?.error?.trim()?.ifBlank { null }
+                    val plainMsg = serverMsg ?: when (resp.code) {
+                        401, 403 -> "Access denied. Please check your server permissions."
+                        404 -> "Bug report service endpoint was not found."
+                        409 -> "A report with identical content was already submitted recently."
+                        429 -> "Rate limit reached. Please wait a few minutes before submitting another report."
+                        in 500..599 -> "Server is temporarily unavailable. Please try again later."
+                        else -> "Request failed. Please try again later."
+                    }
                     when (resp.code) {
-                        409 -> throw BugReportApiException.Duplicate(msg)
-                        429 -> throw BugReportApiException.RateLimited(msg)
-                        else -> throw BugReportApiException.ValidationOrServer(resp.code, msg)
+                        409 -> throw BugReportApiException.Duplicate(plainMsg)
+                        429 -> throw BugReportApiException.RateLimited(plainMsg)
+                        else -> throw BugReportApiException.ValidationOrServer(resp.code, plainMsg)
                     }
                 }
                 return json.decodeFromString(raw)

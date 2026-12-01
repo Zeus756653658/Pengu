@@ -170,17 +170,19 @@ fun MyBugReportsPage(
                         shape = CircleShape,
                         color = if (active) palette.violet else palette.card,
                         border = BorderStroke(1.dp, if (active) palette.violet else palette.cardBorder),
-                        modifier = Modifier.height(38.dp).clickable { filterTab = idx },
+                        modifier = Modifier.clickable { filterTab = idx },
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                         ) {
                             Text(
                                 text = label,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (active) Color.White else palette.textPrimary,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
@@ -231,7 +233,13 @@ fun MyBugReportsPage(
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 4.dp,
+                        bottom = 104.dp,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(filtered, key = { it.localId }) { record ->
@@ -245,7 +253,6 @@ fun MyBugReportsPage(
                             onDeleteRequest = { pendingDeleteTarget = record },
                         )
                     }
-                    item { Spacer(Modifier.height(24.dp)) }
                 }
             }
         }
@@ -327,6 +334,9 @@ internal fun BugPillBadge(label: String, color: Color, icon: ImageVector) {
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = color,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

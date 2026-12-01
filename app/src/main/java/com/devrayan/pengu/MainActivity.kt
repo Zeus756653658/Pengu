@@ -15,6 +15,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.devrayan.pengu.App.Companion.context
@@ -23,6 +26,7 @@ import com.devrayan.pengu.ui.common.SettingsProvider
 import com.devrayan.pengu.ui.page.AppEntry
 import com.devrayan.pengu.ui.page.downloadv2.configure.DownloadDialogViewModel
 import com.devrayan.pengu.ui.theme.SealTheme
+import com.devrayan.pengu.util.NotificationUtil
 import com.devrayan.pengu.util.PenguAudioManager
 import com.devrayan.pengu.util.PenguPipState
 import com.devrayan.pengu.util.PreferenceUtil
@@ -34,6 +38,7 @@ import org.koin.compose.KoinContext
 
 class MainActivity : AppCompatActivity() {
     private val dialogViewModel: DownloadDialogViewModel by viewModel()
+    private var openUpdatePopupTrigger by mutableIntStateOf(0)
 
     private val pipActionReceiver =
         object : BroadcastReceiver() {
@@ -84,6 +89,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (savedInstanceState == null) {
+            handleUpdateIntent(intent)
             intent?.getSharedURL()?.takeIf { it.isNotBlank() }?.let { url ->
                 dialogViewModel.postAction(DownloadDialogViewModel.Action.ShowSheet(listOf(url)))
             }
@@ -98,7 +104,10 @@ class MainActivity : AppCompatActivity() {
                         darkTheme = LocalDarkTheme.current.isDarkTheme(),
                         isHighContrastModeEnabled = LocalDarkTheme.current.isHighContrastModeEnabled,
                     ) {
-                        AppEntry(dialogViewModel = dialogViewModel)
+                        AppEntry(
+                            dialogViewModel = dialogViewModel,
+                            openUpdatePopupTrigger = openUpdatePopupTrigger,
+                        )
                     }
                 }
             }
@@ -107,9 +116,17 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        handleUpdateIntent(intent)
         val url = intent.getSharedURL()
         if (url != null) {
             dialogViewModel.postAction(DownloadDialogViewModel.Action.ShowSheet(listOf(url)))
+        }
+    }
+
+    private fun handleUpdateIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(NotificationUtil.EXTRA_OPEN_UPDATE_POPUP, false) == true) {
+            intent.removeExtra(NotificationUtil.EXTRA_OPEN_UPDATE_POPUP)
+            openUpdatePopupTrigger += 1
         }
     }
 

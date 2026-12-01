@@ -647,7 +647,6 @@ object PenguAudioManager {
         activeSurface = null
         com.devrayan.pengu.MediaPlaybackService.stop(App.context)
         _state.value = PlaybackState()
-        com.devrayan.pengu.PenguIslandOverlayService.syncOverlay(App.context)
     }
 
     private fun startTicker() {
@@ -676,7 +675,6 @@ object PenguAudioManager {
         val info = st.mediaInfo ?: return
         if (!st.isAudioOnly) return
         com.devrayan.pengu.MediaPlaybackService.syncPlayback(App.context, st)
-        com.devrayan.pengu.PenguIslandOverlayService.syncOverlay(App.context)
     }
 
     data class OutputRoute(

@@ -15,11 +15,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,19 +45,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -71,12 +70,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.devrayan.pengu.bugreport.BugCategory
@@ -155,7 +154,6 @@ fun BugReportPage(
     val state by viewModel.uiState.collectAsState()
     val palette = rememberBugReportPalette()
     val clipboard = LocalClipboardManager.current
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
     var showEndpointPanel by rememberSaveable { mutableStateOf(state.serverUrl.isBlank()) }
     var endpointDraft by remember(state.serverUrl) { mutableStateOf(state.serverUrl) }
@@ -181,19 +179,17 @@ fun BugReportPage(
 
     Scaffold(
         containerColor = palette.canvas,
-        modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = Modifier.fillMaxSize(),
         topBar = {
-            LargeTopAppBar(
-                colors =
-                    TopAppBarDefaults.topAppBarColors(
-                        containerColor = palette.canvas,
-                        scrolledContainerColor = palette.card,
-                    ),
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.canvas),
                 title = {
                     Text(
                         "Report a Bug",
                         fontWeight = FontWeight.ExtraBold,
                         color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 navigationIcon = { BackButton { onNavigateBack() } },
@@ -207,9 +203,9 @@ fun BugReportPage(
                                 .clickable { onNavigateToMyReports() },
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Icon(
                                 Icons.Rounded.History,
@@ -218,10 +214,12 @@ fun BugReportPage(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                "My Reports (${state.reports.size})",
+                                "Reports (${state.reports.size})",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = palette.textPrimary,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
@@ -233,7 +231,6 @@ fun BugReportPage(
                         )
                     }
                 },
-                scrollBehavior = scrollBehavior,
             )
         },
     ) { padding ->
@@ -241,8 +238,8 @@ fun BugReportPage(
             modifier =
                 Modifier.fillMaxSize()
                     .background(palette.canvas)
-                    .padding(padding)
-                    .padding(horizontal = 16.dp),
+                    .padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // Header Card
@@ -456,17 +453,25 @@ fun BugReportPage(
                                             contentColor = Color.White,
                                         ),
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1f).height(46.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 ) {
-                                    Text("Save HTTPS URL", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "Save HTTPS URL",
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                                 if (state.serverUrl.isNotBlank()) {
                                     OutlinedButton(
                                         onClick = { showEndpointPanel = false },
                                         shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.height(46.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp),
                                     ) {
-                                        Text("Hide")
+                                        Text("Hide", maxLines = 1, softWrap = false)
                                     }
                                 }
                             }
@@ -488,20 +493,26 @@ fun BugReportPage(
                         )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             BugCategory.entries.forEach { cat ->
                                 val selected = state.category == cat
-                                FilterChip(
-                                    selected = selected,
+                                Surface(
                                     onClick = { viewModel.updateCategory(cat) },
-                                    label = { Text(cat.wireName, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
-                                    colors =
-                                        FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = palette.violet,
-                                            selectedLabelColor = Color.White,
-                                        ),
-                                )
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) palette.violet else Color.Transparent,
+                                    border = if (selected) null else BorderStroke(1.dp, palette.cardBorder),
+                                ) {
+                                    Text(
+                                        text = cat.wireName,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (selected) Color.White else palette.textPrimary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    )
+                                }
                             }
                         }
                         Text(
@@ -541,39 +552,6 @@ fun BugReportPage(
                             palette = palette,
                             minLines = 4,
                         )
-
-                        FieldWithCounter(
-                            label = "Steps to Reproduce",
-                            value = state.stepsToReproduce,
-                            onValueChange = { viewModel.updateSteps(it) },
-                            placeholder = "1. Open Downloads\n2. Tap...",
-                            maxLen = BugReportLimits.STEPS_MAX,
-                            errorText = state.validation.stepsError,
-                            palette = palette,
-                            minLines = 2,
-                        )
-
-                        FieldWithCounter(
-                            label = "Expected Behavior",
-                            value = state.expectedBehavior,
-                            onValueChange = { viewModel.updateExpected(it) },
-                            placeholder = "What you expected Pengu to do",
-                            maxLen = BugReportLimits.EXPECTED_MAX,
-                            errorText = state.validation.expectedError,
-                            palette = palette,
-                            minLines = 2,
-                        )
-
-                        FieldWithCounter(
-                            label = "Actual Behavior",
-                            value = state.actualBehavior,
-                            onValueChange = { viewModel.updateActual(it) },
-                            placeholder = "What actually occurred instead",
-                            maxLen = BugReportLimits.ACTUAL_MAX,
-                            errorText = state.validation.actualError,
-                            palette = palette,
-                            minLines = 2,
-                        )
                     }
                 }
             }
@@ -582,28 +560,32 @@ fun BugReportPage(
             item {
                 BugSectionCard(palette) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column {
-                                Text(
-                                    "Screenshots (${state.attachmentPaths.size}/${BugReportLimits.MAX_ATTACHMENTS})",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
-                                    color = palette.textPrimary,
-                                )
-                                Text(
-                                    "PNG, JPEG or WebP · max 3 MB each",
-                                    fontSize = 12.sp,
-                                    color = palette.textSecondary,
-                                )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(
+                                        "Screenshots (${state.attachmentPaths.size}/${BugReportLimits.MAX_ATTACHMENTS})",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp,
+                                        color = palette.textPrimary,
+                                    )
+                                    Text(
+                                        "PNG, JPEG or WebP · max 3 MB each",
+                                        fontSize = 12.sp,
+                                        color = palette.textSecondary,
+                                    )
+                                }
                             }
                             OutlinedButton(
                                 onClick = { imagePicker.launch("image/*") },
                                 enabled = state.attachmentPaths.size < BugReportLimits.MAX_ATTACHMENTS,
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.align(Alignment.End).heightIn(min = 44.dp),
                             ) {
                                 Icon(
                                     Icons.Rounded.AddPhotoAlternate,
@@ -611,7 +593,7 @@ fun BugReportPage(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(Modifier.width(6.dp))
-                                Text("Attach")
+                                Text("Attach", maxLines = 1, softWrap = false)
                             }
                         }
 
@@ -718,7 +700,8 @@ fun BugReportPage(
                             containerColor = palette.violet,
                             contentColor = Color.White,
                         ),
-                    modifier = Modifier.fillMaxWidth().height(52.dp).padding(bottom = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) {
                     if (state.isSubmitting) {
                         CircularProgressIndicator(
@@ -727,7 +710,7 @@ fun BugReportPage(
                             strokeWidth = 2.dp,
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("Submitting Report...", fontWeight = FontWeight.Bold)
+                        Text("Submitting Report...", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     } else {
                         Icon(
                             Icons.AutoMirrored.Rounded.Send,
@@ -735,10 +718,9 @@ fun BugReportPage(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("Submit Bug Report", fontWeight = FontWeight.Bold)
+                        Text("Submit Bug Report", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
-                Spacer(Modifier.height(28.dp))
             }
         }
     }
@@ -784,12 +766,15 @@ private fun FieldWithCounter(
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = palette.textPrimary,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
             )
             Text(
                 text = "${value.length} / $maxLen",
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 color = palette.textSecondary,
+                maxLines = 1,
+                softWrap = false,
             )
         }
         OutlinedTextField(

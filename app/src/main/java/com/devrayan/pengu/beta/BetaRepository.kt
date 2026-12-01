@@ -10,6 +10,7 @@ import com.devrayan.pengu.util.BETA_ENROLLMENT_TYPE
 import com.devrayan.pengu.util.BETA_INVITE_CODE
 import com.devrayan.pengu.util.BETA_SERVER_URL
 import com.devrayan.pengu.util.BETA_TESTER_ID
+import com.devrayan.pengu.util.DEFAULT_BETA_SERVER_URL
 import com.devrayan.pengu.util.PRE_RELEASE
 import com.devrayan.pengu.util.PreferenceUtil.getInt
 import com.devrayan.pengu.util.PreferenceUtil.getString
@@ -207,7 +208,8 @@ class BetaRepository(private val appContext: Context) {
         return generated
     }
 
-    fun getConfiguredServerUrl(): String = BETA_SERVER_URL.getString().trim().trimEnd('/')
+    fun getConfiguredServerUrl(): String =
+        BETA_SERVER_URL.getString().trim().trimEnd('/').ifEmpty { DEFAULT_BETA_SERVER_URL }
 
     fun saveServerUrl(rawUrl: String): Result<String> = runCatching {
         val trimmed = rawUrl.trim().trimEnd('/')
@@ -395,7 +397,7 @@ class BetaRepository(private val appContext: Context) {
                                 releaseNotes = srv.releaseNotes,
                                 knownBugs = meta.knownBugs,
                                 experimentalFeatures = meta.experimentalFeatures,
-                                apkUrl = srv.apkUrl.takeIf { it.isNotBlank() },
+                                apkUrl = UpdateUtil.resolveServerApkUrl(serverUrl, srv.apkUrl),
                                 apkFileName = "Pengu-${srv.version}.apk",
                                 apkSizeBytes = 0L,
                                 sha256 = srv.sha256.takeIf { it.isNotBlank() } ?: meta.sha256Hex,
@@ -523,7 +525,7 @@ class BetaRepository(private val appContext: Context) {
         val req = Request.Builder().url(UpdateUtil.requireHttpsUrl(url)).build()
         return client.newCall(req).execute().use { resp ->
             val raw = resp.body.string()
-            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}: $raw")
+            if (!resp.isSuccessful) throw IOException(extractPlainErrorMessage(resp.code, raw))
             json.decodeFromString(raw)
         }
     }
@@ -536,12 +538,36 @@ class BetaRepository(private val appContext: Context) {
                 .build()
         return client.newCall(req).execute().use { resp ->
             val raw = resp.body.string()
-            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}: $raw")
+            if (!resp.isSuccessful) throw IOException(extractPlainErrorMessage(resp.code, raw))
             json.decodeFromString(raw)
         }
     }
 
     companion object {
+        private val errorJson = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
+
+        @Serializable
+        private data class BetaApiErrorEnvelope(
+            val error: String? = null,
+            val message: String? = null,
+        )
+
+        internal fun extractPlainErrorMessage(code: Int, raw: String): String {
+            val parsed = runCatching { errorJson.decodeFromString<BetaApiErrorEnvelope>(raw) }.getOrNull()
+            val serverMsg = parsed?.error?.trim()?.ifBlank { null } ?: parsed?.message?.trim()?.ifBlank { null }
+            if (serverMsg != null) return serverMsg
+
+            return when (code) {
+                401, 403 -> "Access denied. Please check your invite code or try again later."
+                404 -> "Requested service was not found."
+                429 -> "Too many requests. Please try again in a moment."
+                in 500..599 -> "Server is temporarily unavailable. Please try again later."
+                else -> "Request failed. Please try again."
+            }
+        }
         fun classifyReleaseCategory(
             release: UpdateUtil.Release,
             latestStable: UpdateUtil.Release?,

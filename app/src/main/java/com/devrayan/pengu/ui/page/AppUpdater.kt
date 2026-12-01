@@ -2,6 +2,7 @@ package com.devrayan.pengu.ui.page
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -18,20 +19,29 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.devrayan.pengu.R
+import com.devrayan.pengu.util.NOTIFICATION_PERMISSION_ASKED
 import com.devrayan.pengu.util.PreferenceUtil
+import com.devrayan.pengu.util.PreferenceUtil.getBoolean
+import com.devrayan.pengu.util.PreferenceUtil.updateBoolean
 import com.devrayan.pengu.util.ToastUtil
 import com.devrayan.pengu.util.UpdateUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val RESUME_CHECK_COOLDOWN_MS = 30_000L
+private const val FOREGROUND_POLL_INTERVAL_MS = 60_000L
+
 @Composable
-fun AppUpdater() {
+fun AppUpdater(openUpdateTrigger: Int = 0) {
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -76,19 +86,19 @@ fun AppUpdater() {
             }
         }
 
-    fun checkInBackground(force: Boolean = false) {
+    fun checkInBackground(force: Boolean = false, bypassDismissed: Boolean = false) {
         if (!PreferenceUtil.isNetworkAvailableForDownload() || !PreferenceUtil.isAutoUpdateEnabled()) {
             return
         }
         val now = System.currentTimeMillis()
-        if (!force && now - lastCheckMs < 60 * 60 * 1000L) return
+        if (!force && now - lastCheckMs < RESUME_CHECK_COOLDOWN_MS) return
         lastCheckMs = now
         scope.launch(Dispatchers.IO) {
             runCatching {
-                    UpdateUtil.checkForUpdate()?.let { candidate ->
+                    UpdateUtil.checkAndNotifyForUpdate(context)?.let { candidate ->
                         val key = candidate.tagName ?: candidate.name.orEmpty()
                         withContext(Dispatchers.Main) {
-                            if (key.isNotBlank() && key != dismissedTag && !showUpdateDialog) {
+                            if (key.isNotBlank() && (bypassDismissed || key != dismissedTag) && !showUpdateDialog) {
                                 release = candidate
                                 showUpdateDialog = true
                             }
@@ -99,7 +109,22 @@ fun AppUpdater() {
         }
     }
 
-    LaunchedEffect(Unit) { checkInBackground(force = true) }
+    LaunchedEffect(Unit) {
+        checkInBackground(force = true)
+        while (isActive) {
+            delay(FOREGROUND_POLL_INTERVAL_MS)
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                checkInBackground(force = true)
+            }
+        }
+    }
+
+    LaunchedEffect(openUpdateTrigger) {
+        if (openUpdateTrigger > 0) {
+            dismissedTag = ""
+            checkInBackground(force = true, bypassDismissed = true)
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->

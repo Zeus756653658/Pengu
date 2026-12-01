@@ -149,7 +149,7 @@ fun UpdatePage(
                                     runCatching {
                                             isLoading = true
                                             withContext(Dispatchers.IO) {
-                                                UpdateUtil.checkForUpdate()?.let {
+                                                UpdateUtil.checkAndNotifyForUpdate(context)?.let {
                                                     release = it
                                                     showUpdateDialog = true
                                                 }

@@ -12,10 +12,12 @@ import com.devrayan.pengu.BuildConfig
 import com.devrayan.pengu.R
 import com.devrayan.pengu.util.FileUtil.getFileProvider
 import com.devrayan.pengu.util.PreferenceUtil.getInt
+import com.devrayan.pengu.util.PreferenceUtil.getString
 import com.devrayan.pengu.util.PreferenceUtil.updateLong
 import com.yausername.youtubedl_android.YoutubeDL
 import java.io.File
 import java.io.IOException
+import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
@@ -121,32 +123,109 @@ object UpdateUtil {
     fun selectLatestReleaseForChannel(releases: List<Release>, channel: Int): Release? =
         releases.filter { matchesChannel(it, channel) }.maxByOrNull { it.resolvedVersion() }
 
+    internal fun resolveServerApkUrl(serverUrl: String, rawApkUrl: String?): String? {
+        val raw = rawApkUrl?.trim().orEmpty()
+        if (raw.isBlank()) return null
+        val resolved =
+            if (raw.startsWith("/")) {
+                val base = serverUrl.trim().trimEnd('/')
+                if (base.isBlank()) return null
+                "$base$raw"
+            } else {
+                raw
+            }
+        return resolved.takeIf { isHttpsUrl(it) }
+    }
+
+    internal fun mapServerReleaseToRelease(srv: ServerReleaseDto, serverUrl: String): Release? {
+        if (!srv.enabled) return null
+        val ch = srv.channel.trim().lowercase()
+        if (ch == "archived") return null
+        val cleanVersion = srv.version.trim().removePrefix("v").removePrefix("V")
+        if (cleanVersion.isBlank()) return null
+        val resolvedUrl = resolveServerApkUrl(serverUrl, srv.apkUrl)
+        val isPre = ch == "beta" || ch == "closed"
+        val cleanSha = srv.sha256.trim().takeIf { it.length == 64 }
+        return Release(
+            tagName = "v$cleanVersion",
+            name = "Pengu $cleanVersion",
+            draft = false,
+            preRelease = isPre,
+            publishedAt = srv.publishedAt,
+            body = srv.releaseNotes,
+            assets =
+                resolvedUrl?.let { url ->
+                    listOf(
+                        AssetsItem(
+                            name = "Pengu-$cleanVersion.apk",
+                            downloadCount = srv.downloadCount,
+                            browserDownloadUrl = url,
+                            digest = cleanSha?.let { "sha256:$it" },
+                        )
+                    )
+                },
+        )
+    }
+
+    private fun fetchServerReleases(): Result<List<Release>> =
+        runCatching {
+            val serverUrl =
+                BETA_SERVER_URL.getString(DEFAULT_BETA_SERVER_URL).trim().trimEnd('/')
+            if (serverUrl.isBlank() || !isHttpsUrl(serverUrl)) return@runCatching emptyList()
+            val testerId = BETA_TESTER_ID.getString("").trim()
+            val encodedDeviceId = URLEncoder.encode(testerId, "UTF-8")
+            val req =
+                Request.Builder()
+                    .url("$serverUrl/api/releases?channel=all&deviceId=$encodedDeviceId")
+                    .header("User-Agent", userAgent)
+                    .build()
+            client.newCall(req).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IOException("Beta server is temporarily unavailable. Please try again later.")
+                }
+                val envelope = jsonFormat.decodeFromString<ServerReleasesEnvelope>(response.body.string())
+                envelope.releases.mapNotNull { mapServerReleaseToRelease(it, serverUrl) }
+            }
+        }
+
     private fun getLatestRelease(channel: Int = UPDATE_CHANNEL.getInt()): Release? {
         val stable = channel == STABLE
-        val listResult =
+        val serverResult = fetchServerReleases()
+        val githubListResult =
             runCatching {
                 client.newCall(requestForReleases).execute().use { response ->
                     if (!response.isSuccessful) {
-                        throw IOException("GitHub API error: HTTP ${response.code}")
+                        throw IOException("Unable to reach update servers. Please try again later.")
                     }
-                    val releaseList = jsonFormat.decodeFromString<List<Release>>(response.body.string())
-                    selectLatestReleaseForChannel(releaseList, channel)
+                    jsonFormat.decodeFromString<List<Release>>(response.body.string())
                 }
             }
-        val selected = listResult.getOrNull()
-        if (selected != null) return selected
 
-        if (stable) {
-            return client.newCall(requestForLatestRelease).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw listResult.exceptionOrNull()
-                        ?: IOException("GitHub API error: HTTP ${response.code}")
+        val combined = mutableListOf<Release>()
+        serverResult.getOrNull()?.let { combined += it }
+        githubListResult.getOrNull()?.let { combined += it }
+
+        val selectedFromCombined = selectLatestReleaseForChannel(combined, channel)
+        if (selectedFromCombined != null) return selectedFromCombined
+
+        if (stable && githubListResult.isFailure) {
+            val fallbackResult =
+                runCatching {
+                    client.newCall(requestForLatestRelease).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            throw IOException("GitHub API error: HTTP ${response.code}")
+                        }
+                        val latest = jsonFormat.decodeFromString<Release>(response.body.string())
+                        latest.takeIf { matchesChannel(it, STABLE) }
+                    }
                 }
-                val latest = jsonFormat.decodeFromString<Release>(response.body.string())
-                latest.takeIf { matchesChannel(it, STABLE) }
-            }
+            fallbackResult.getOrNull()?.let { return it }
         }
-        return listResult.getOrThrow()
+
+        if (serverResult.isSuccess || githubListResult.isSuccess) return null
+        throw serverResult.exceptionOrNull()
+            ?: githubListResult.exceptionOrNull()
+            ?: IOException("Unable to check for updates")
     }
 
     fun checkForUpdate(
@@ -159,12 +238,26 @@ object UpdateUtil {
         return if (currentVersion < latestVersion) latestRelease else null
     }
 
+    fun checkAndNotifyForUpdate(
+        context: Context = App.context,
+        channel: Int = UPDATE_CHANNEL.getInt(),
+    ): Release? {
+        val update = checkForUpdate(context, channel) ?: return null
+        val versionName = update.resolvedVersion().toVersionName()
+        NotificationUtil.notifyUpdateIfNeeded(
+            versionKey = versionName,
+            title = update.displayTitle(),
+            releaseNotes = update.body.orEmpty(),
+        )
+        return update
+    }
+
     suspend fun fetchAllReleases(): Result<List<Release>> =
         withContext(Dispatchers.IO) {
             runCatching {
                 client.newCall(requestForReleases).execute().use { response ->
                     if (!response.isSuccessful) {
-                        throw IOException("GitHub API error: HTTP ${response.code}")
+                        throw IOException("Unable to reach update servers. Please try again later.")
                     }
                     jsonFormat
                         .decodeFromString<List<Release>>(response.body.string())
@@ -307,14 +400,17 @@ object UpdateUtil {
         val pm = context.packageManager
         val signatures =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val flags = PackageManager.GET_SIGNING_CERTIFICATES
+                val flags = PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
                 val pkgInfo =
                     if (archivePath == null) pm.getPackageInfo(context.packageName, flags)
                     else pm.getPackageArchiveInfo(archivePath, flags)
-                pkgInfo?.signingInfo?.let { info ->
-                    if (info.hasMultipleSigners()) info.apkContentsSigners
-                    else info.signingCertificateHistory
-                }
+                val fromSigningInfo =
+                    pkgInfo?.signingInfo?.let { info ->
+                        if (info.hasMultipleSigners()) info.apkContentsSigners
+                        else info.signingCertificateHistory
+                    }
+                if (!fromSigningInfo.isNullOrEmpty()) fromSigningInfo
+                else pkgInfo?.signatures
             } else {
                 val flags = PackageManager.GET_SIGNATURES
                 val pkgInfo =
@@ -431,7 +527,7 @@ object UpdateUtil {
             val response = client.newCall(request).execute()
             if (!response.isSuccessful) {
                 response.close()
-                throw IOException("Failed to download APK: HTTP ${response.code}")
+                throw IOException("Failed to download APK. Please check your network and try again.")
             }
             response.body.downloadFileWithVerify(
                 context = context,
@@ -467,7 +563,7 @@ object UpdateUtil {
         flow {
                 emit(DownloadStatus.Progress(0))
 
-                val tempFile = File(saveFile.parentFile, "${saveFile.name}.tmp")
+                val tempFile = File(saveFile.parentFile, "pending_${saveFile.name}")
                 var completed = false
 
                 try {
@@ -539,6 +635,24 @@ object UpdateUtil {
             }
             .flowOn(Dispatchers.IO)
             .distinctUntilChanged()
+
+    @Serializable
+    data class ServerReleasesEnvelope(
+        val releases: List<ServerReleaseDto> = emptyList(),
+    )
+
+    @Serializable
+    data class ServerReleaseDto(
+        val id: String = "",
+        val version: String = "",
+        val channel: String = "beta",
+        val releaseNotes: String = "",
+        val apkUrl: String = "",
+        val sha256: String = "",
+        val enabled: Boolean = true,
+        val downloadCount: Int = 0,
+        val publishedAt: String = "",
+    )
 
     @Serializable
     data class Release(

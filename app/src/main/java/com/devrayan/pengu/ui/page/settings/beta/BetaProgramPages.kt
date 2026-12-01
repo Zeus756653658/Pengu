@@ -20,11 +20,15 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -64,7 +68,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -74,7 +77,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -89,7 +91,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -100,6 +101,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.devrayan.pengu.BuildConfig
 import com.devrayan.pengu.R
 import com.devrayan.pengu.beta.BetaEnrollmentStatus
 import com.devrayan.pengu.beta.BetaEnrollmentType
@@ -111,11 +113,13 @@ import com.devrayan.pengu.ui.common.LocalDarkTheme
 import com.devrayan.pengu.ui.common.Route
 import com.devrayan.pengu.ui.component.BackButton
 import com.devrayan.pengu.ui.component.ReleaseNoteBlocksColumn
+import com.devrayan.pengu.ui.component.parseInlineMarkdown
 import com.devrayan.pengu.ui.component.parseReleaseMarkdownBlocks
 import com.devrayan.pengu.util.PRE_RELEASE
 import com.devrayan.pengu.util.STABLE
 import com.devrayan.pengu.util.ToastUtil
 import com.devrayan.pengu.util.UpdateUtil
+import com.devrayan.pengu.util.UpdateUtil.toVersion
 import org.koin.androidx.compose.koinViewModel
 
 /**
@@ -203,6 +207,9 @@ fun SemanticBetaBadge(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.6.sp,
                 color = if (filled) Color.White else color,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -241,38 +248,24 @@ fun BetaProgramPage(
     val state by viewModel.uiState.collectAsState()
     val overview = state.overview
     val tokens = rememberBetaTokens()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
     var selectedTrackTab by rememberSaveable { mutableIntStateOf(0) }
     var closedInviteCode by rememberSaveable { mutableStateOf("") }
 
     Scaffold(
         containerColor = tokens.canvas,
-        modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = Modifier.fillMaxSize(),
         topBar = {
-            LargeTopAppBar(
-                colors =
-                    TopAppBarDefaults.largeTopAppBarColors(
-                        containerColor = tokens.canvas,
-                        scrolledContainerColor = tokens.card,
-                    ),
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = tokens.canvas),
                 title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            "Beta Program",
-                            fontWeight = FontWeight.ExtraBold,
-                            color = tokens.textPrimary,
-                        )
-                        SemanticBetaBadge(
-                            label = "BETA",
-                            color = tokens.violet,
-                            icon = Icons.Rounded.Science,
-                            filled = true,
-                        )
-                    }
+                    Text(
+                        "Beta Program",
+                        fontWeight = FontWeight.ExtraBold,
+                        color = tokens.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 },
                 navigationIcon = { BackButton { onNavigateBack() } },
                 actions = {
@@ -291,16 +284,20 @@ fun BetaProgramPage(
                         )
                     }
                 },
-                scrollBehavior = scrollBehavior,
             )
         },
     ) { padding ->
+        val installedVer = overview?.installedVersion ?: BuildConfig.VERSION_NAME
+        val remoteBeta = overview?.latestBeta
+        val hasNewerRemoteBeta =
+            remoteBeta != null && remoteBeta.versionName.toVersion() > installedVer.toVersion()
+
         LazyColumn(
             modifier =
                 Modifier.fillMaxSize()
                     .background(tokens.canvas)
-                    .padding(padding)
-                    .padding(horizontal = 16.dp),
+                    .padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item { StatusBanners(state = state, tokens = tokens, onDismiss = { viewModel.clearMessages() }) }
@@ -335,6 +332,7 @@ fun BetaProgramPage(
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 ) {
                                     Box(
                                         modifier =
@@ -351,18 +349,42 @@ fun BetaProgramPage(
                                         )
                                     }
                                     Column {
-                                        Text(
-                                            text = "EARLY ACCESS TRACK",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 1.sp,
-                                            color = Color.White.copy(alpha = 0.8f),
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = "EARLY ACCESS",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = 0.9.sp,
+                                                color = Color.White.copy(alpha = 0.8f),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = Color.White.copy(alpha = 0.22f),
+                                            ) {
+                                                Text(
+                                                    text = "BETA",
+                                                    color = Color.White,
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    letterSpacing = 0.7.sp,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
                                         Text(
                                             text = "Pengu Testing Hub",
-                                            fontSize = 19.sp,
+                                            fontSize = 18.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
@@ -395,6 +417,8 @@ fun BetaProgramPage(
                                             color = Color.White,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
                                         )
                                     }
                                 }
@@ -418,14 +442,19 @@ fun BetaProgramPage(
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.7.sp,
+                                            maxLines = 1,
+                                            softWrap = false,
                                         )
                                         Spacer(Modifier.height(2.dp))
                                         Text(
-                                            "v${overview?.installedVersion ?: "1.2.0"}",
+                                            "v$installedVer",
                                             color = Color.White,
                                             fontFamily = FontFamily.Monospace,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 15.sp,
+                                            fontSize = 14.sp,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
@@ -433,7 +462,7 @@ fun BetaProgramPage(
                                     imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                     contentDescription = null,
                                     tint = Color.White.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
@@ -447,16 +476,20 @@ fun BetaProgramPage(
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.7.sp,
+                                            maxLines = 1,
+                                            softWrap = false,
                                         )
                                         Spacer(Modifier.height(2.dp))
                                         Text(
-                                            overview?.latestBeta?.versionName?.let { "v$it" }
-                                                ?: "Up to date",
+                                            text =
+                                                if (hasNewerRemoteBeta) "v${remoteBeta!!.versionName}"
+                                                else "Up to date",
                                             color = Color.White,
                                             fontFamily = FontFamily.Monospace,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 15.sp,
+                                            fontSize = 14.sp,
                                             maxLines = 1,
+                                            softWrap = false,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
@@ -474,11 +507,14 @@ fun BetaProgramPage(
                                 fontWeight = FontWeight.Medium,
                             )
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (overview?.latestBeta != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (hasNewerRemoteBeta) {
                                     Button(
                                         onClick = {
-                                            viewModel.selectRelease(overview.latestBeta)
+                                            viewModel.selectRelease(remoteBeta!!)
                                             onNavigateTo(Route.BETA_RELEASE_DETAIL)
                                         },
                                         colors =
@@ -487,15 +523,50 @@ fun BetaProgramPage(
                                                 contentColor = Color(0xFF4338CA),
                                             ),
                                         shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.weight(1f).height(48.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                     ) {
                                         Icon(
                                             Icons.Rounded.Download,
                                             contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(17.dp),
                                         )
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Get Beta APK", fontWeight = FontWeight.Bold)
+                                        Text(
+                                            "Beta APK",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.5.sp,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = { onNavigateTo(Route.BETA_MY_PROGRAM) },
+                                        colors =
+                                            ButtonDefaults.buttonColors(
+                                                containerColor = Color.White,
+                                                contentColor = Color(0xFF4338CA),
+                                            ),
+                                        shape = RoundedCornerShape(14.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Security,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(17.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            "My Program",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.5.sp,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                 }
                                 FilledTonalButton(
@@ -506,15 +577,23 @@ fun BetaProgramPage(
                                             contentColor = Color.White,
                                         ),
                                     shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 ) {
                                     Icon(
                                         Icons.Rounded.History,
                                         contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(17.dp),
                                     )
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Release History", fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        "History",
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.5.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }
@@ -594,6 +673,7 @@ fun BetaProgramPage(
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = tokens.textPrimary,
+                                    modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
                                 )
                                 if (isOpenActive) {
                                     SemanticBetaBadge(
@@ -632,11 +712,15 @@ fun BetaProgramPage(
                                             contentColor = Color.White,
                                         ),
                                     shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 ) {
                                     Text(
                                         text = if (isOpenActive) "Enrolled in Open Beta" else "Join Open Beta",
                                         fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 if (overview?.enrollmentStatus != BetaEnrollmentStatus.NOT_ENROLLED &&
@@ -646,9 +730,10 @@ fun BetaProgramPage(
                                         onClick = { viewModel.leaveBetaAndSwitchToStable() },
                                         enabled = !state.isLoading,
                                         shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.height(48.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp),
                                     ) {
-                                        Text("Leave", fontWeight = FontWeight.SemiBold)
+                                        Text("Leave", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                                     }
                                 }
                             }
@@ -663,6 +748,7 @@ fun BetaProgramPage(
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = tokens.textPrimary,
+                                    modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
                                 )
                                 when {
                                     isClosedActive ->
@@ -754,7 +840,8 @@ fun BetaProgramPage(
                                             contentColor = Color.White,
                                         ),
                                     shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 ) {
                                     Text(
                                         when {
@@ -763,15 +850,19 @@ fun BetaProgramPage(
                                             else -> "Request Access"
                                         },
                                         fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 if (!hasServer) {
                                     OutlinedButton(
                                         onClick = { onNavigateTo(Route.BETA_MY_PROGRAM) },
                                         shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.height(48.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp),
                                     ) {
-                                        Text("Server Setup", fontWeight = FontWeight.SemiBold)
+                                        Text("Server Setup", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                                     }
                                 }
                             }
@@ -789,7 +880,7 @@ fun BetaProgramPage(
                     overview?.config?.experimentalFeatures.orEmpty())
                     .distinct()
 
-            if (activeBeta != null) {
+            if (activeBeta != null && hasNewerRemoteBeta) {
                 item {
                     BetaCardContainer(tokens = tokens) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -803,6 +894,7 @@ fun BetaProgramPage(
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = tokens.textPrimary,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 )
                                 SemanticBetaBadge(
                                     label = "v${activeBeta.versionName}",
@@ -824,9 +916,16 @@ fun BetaProgramPage(
                                     onNavigateTo(Route.BETA_RELEASE_DETAIL)
                                 },
                                 shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             ) {
-                                Text("Inspect Checksums & Download Build", fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Inspect Checksums & Download Build",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
@@ -986,7 +1085,6 @@ fun BetaProgramPage(
                         onClick = { onNavigateTo(Route.BETA_HISTORY) },
                     )
                 }
-                Spacer(Modifier.height(28.dp))
             }
         }
     }
@@ -1025,8 +1123,8 @@ fun MyTestingProgramPage(
             modifier =
                 Modifier.fillMaxSize()
                     .background(tokens.canvas)
-                    .padding(padding)
-                    .padding(horizontal = 16.dp),
+                    .padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item { StatusBanners(state = state, tokens = tokens, onDismiss = { viewModel.clearMessages() }) }
@@ -1040,7 +1138,7 @@ fun MyTestingProgramPage(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(
                                     "TESTER MEMBERSHIP PASS",
                                     fontSize = 10.sp,
@@ -1080,7 +1178,7 @@ fun MyTestingProgramPage(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                     Text(
                                         "ANONYMOUS TESTER ID",
                                         fontSize = 10.sp,
@@ -1157,11 +1255,15 @@ fun MyTestingProgramPage(
                             OutlinedButton(
                                 onClick = { viewModel.leaveBetaAndSwitchToStable() },
                                 shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             ) {
                                 Text(
                                     "Leave Beta Program & Revert to Stable",
                                     fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -1171,7 +1273,7 @@ fun MyTestingProgramPage(
 
             // HTTPS Server URL Card
             item {
-                BetaCardContainer(tokens = tokens, modifier = Modifier.padding(bottom = 24.dp)) {
+                BetaCardContainer(tokens = tokens) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             "Beta Distribution Endpoint",
@@ -1180,7 +1282,7 @@ fun MyTestingProgramPage(
                             color = tokens.textPrimary,
                         )
                         Text(
-                            "Default uses official GitHub Releases over HTTPS. Optionally provide a self-hosted HTTPS Pengu Beta Server URL for Closed Beta seats.",
+                            "Connected to Pengu's official Railway HTTPS server by default. Optionally specify a custom self-hosted HTTPS URL.",
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
                             color = tokens.textSecondary,
@@ -1209,7 +1311,8 @@ fun MyTestingProgramPage(
                                     contentColor = Color.White,
                                 ),
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         ) {
                             Text("Save Endpoint", fontWeight = FontWeight.Bold)
                         }
@@ -1220,7 +1323,7 @@ fun MyTestingProgramPage(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BetaReleaseDetailsPage(
     onNavigateBack: () -> Unit,
@@ -1304,8 +1407,8 @@ fun BetaReleaseDetailsPage(
             modifier =
                 Modifier.fillMaxSize()
                     .background(tokens.canvas)
-                    .padding(padding)
-                    .padding(horizontal = 16.dp),
+                    .padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item { StatusBanners(state = state, tokens = tokens, onDismiss = { viewModel.clearMessages() }) }
@@ -1349,9 +1452,10 @@ fun BetaReleaseDetailsPage(
                             color = tokens.textSecondary,
                         )
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             SemanticBetaBadge("HTTPS ONLY", tokens.emerald, Icons.Rounded.Lock)
                             SemanticBetaBadge("CERT GUARD", tokens.cyan, Icons.Rounded.VerifiedUser)
@@ -1506,7 +1610,8 @@ fun BetaReleaseDetailsPage(
                                         contentColor = Color.White,
                                     ),
                                 shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.weight(1f).height(50.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 50.dp),
                             ) {
                                 Text(
                                     text =
@@ -1519,6 +1624,9 @@ fun BetaReleaseDetailsPage(
                                             else -> "Download & Verify APK"
                                         },
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             if (finished != null) {
@@ -1530,9 +1638,16 @@ fun BetaReleaseDetailsPage(
                                             contentColor = Color.White,
                                         ),
                                     shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.weight(1f).height(50.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 50.dp),
                                 ) {
-                                    Text("Install Update", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "Install Update",
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }
@@ -1588,7 +1703,7 @@ fun BetaReleaseDetailsPage(
             }
 
             item {
-                BetaCardContainer(tokens = tokens, modifier = Modifier.padding(bottom = 28.dp)) {
+                BetaCardContainer(tokens = tokens) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             "Release Notes",
@@ -1710,7 +1825,8 @@ fun BetaReleaseHistoryPage(
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 104.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(filtered, key = { it.id }) { item ->
@@ -1723,7 +1839,6 @@ fun BetaReleaseHistoryPage(
                             },
                         )
                     }
-                    item { Spacer(Modifier.height(20.dp)) }
                 }
             }
         }
@@ -1743,14 +1858,20 @@ private fun SegmentedProgramPill(
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = bg,
-        modifier = modifier.height(44.dp).clickable(onClick = onClick),
+        modifier = modifier.heightIn(min = 44.dp).clickable(onClick = onClick),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+        ) {
             Text(
                 text = title,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (selected) Color.White else textPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -1763,12 +1884,23 @@ private fun ProgramBenefitRow(
     text: String,
     textColor: Color,
 ) {
+    val isDark = LocalDarkTheme.current.isDarkTheme()
+    val formattedText =
+        remember(text, textColor, isDark) {
+            parseInlineMarkdown(
+                text = text,
+                codeBg = if (isDark) Color(0xFF1F2937) else Color(0xFFE2E8F0),
+                codeFg = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A),
+                boldColor = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A),
+                linkColor = tint,
+            )
+        }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-        Text(text = text, fontSize = 13.sp, lineHeight = 19.sp, color = textColor)
+        Text(text = formattedText, fontSize = 13.sp, lineHeight = 19.sp, color = textColor)
     }
 }
 

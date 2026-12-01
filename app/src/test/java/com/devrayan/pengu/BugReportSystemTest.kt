@@ -25,8 +25,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -287,7 +288,9 @@ class BugReportSystemTest {
             api.failMode = BugReportApiException.Timeout(SocketTimeoutException("timed out"))
             vm.prefillFromCrash("IllegalStateException Cookie: sid=abc123")
             vm.submitForm()
-            delay(80)
+            withTimeout(5_000) {
+                vm.uiState.first { !it.isSubmitting && it.reports.isNotEmpty() }
+            }
             assertFalse(vm.uiState.value.isSubmitting)
             assertTrue(vm.uiState.value.reports.isNotEmpty())
             assertTrue(vm.uiState.value.errorMessage?.contains("timed out", ignoreCase = true) == true)
@@ -296,7 +299,9 @@ class BugReportSystemTest {
             api.failMode = null
             val localId = vm.uiState.value.reports.first().localId
             vm.retryReport(localId)
-            delay(80)
+            withTimeout(5_000) {
+                vm.uiState.first { !it.isSubmitting && it.lastSubmittedReportId != null }
+            }
             assertEquals("BR-20261128-TEST01", vm.uiState.value.lastSubmittedReportId)
             assertNull(vm.uiState.value.errorMessage)
         } finally {

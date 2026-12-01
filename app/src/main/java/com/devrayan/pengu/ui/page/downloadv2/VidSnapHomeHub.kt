@@ -24,19 +24,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Audiotrack
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.outlined.ContentPaste
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -69,7 +60,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.devrayan.pengu.R
 import com.devrayan.pengu.database.objects.DownloadedVideoInfo
 import com.devrayan.pengu.ui.common.LocalDarkTheme
@@ -107,12 +97,10 @@ val SupportedPlatformsList =
 fun VidSnapHomeHub(
     modifier: Modifier = Modifier,
     recentDownloads: List<DownloadedVideoInfo> = emptyList(),
-    activeDownloadCount: Int = 0,
     onDownloadUrl: (String) -> Unit,
     onVideoDownloadClick: () -> Unit,
     onAudioDownloadClick: () -> Unit,
     onOpenBrowser: (String) -> Unit = {},
-    onOpenTools: () -> Unit = {},
     onOpenPlayer: (Int) -> Unit = {},
     onNavigateToDownloads: () -> Unit,
     onMenuOpen: () -> Unit,
@@ -208,9 +196,6 @@ fun VidSnapHomeHub(
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    com.devrayan.pengu.ui.component.PenguMascotStatusBadge(
-                        activeDownloadCount = activeDownloadCount
                     )
                 }
             }
@@ -450,175 +435,6 @@ fun VidSnapHomeHub(
             }
 
             Spacer(Modifier.height(12.dp))
-
-            // Browser Downloader & FFmpeg Media Tools quick strip
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (isDark) Color(0xFF1C1C22) else Color(0xFFF3F4F6),
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable {
-                        onOpenBrowser("https://m.youtube.com")
-                    },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier =
-                                Modifier.size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF6366F1).copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Public,
-                                contentDescription = null,
-                                tint = Color(0xFF6366F1),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "Browser",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = "Reels & web",
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (isDark) Color(0xFF1C1C22) else Color(0xFFF3F4F6),
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable {
-                        onOpenTools()
-                    },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier =
-                                Modifier.size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFFD946EF).copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.NotificationsActive,
-                                contentDescription = null,
-                                tint = Color(0xFFD946EF),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "Ringtone Maker",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = "Cut & set tones",
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            // Quick Pengu Music Player Strip
-            val activeMusicState by com.devrayan.pengu.util.PenguAudioManager.state.collectAsStateWithLifecycle()
-            val activeMusic = activeMusicState.mediaInfo
-            val latestAudio =
-                remember(recentDownloads) {
-                    recentDownloads.firstOrNull {
-                        it.videoPath.lowercase().contains(Regex(com.devrayan.pengu.util.AUDIO_REGEX))
-                    }
-                }
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (isDark) Color(0xFF1F162A) else Color(0xFFF3E8FF),
-                modifier =
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable {
-                        val targetId = activeMusic?.id ?: latestAudio?.id
-                        if (targetId != null) {
-                            onOpenPlayer(targetId)
-                        } else {
-                            onNavigateToDownloads()
-                            Toast.makeText(
-                                context,
-                                "Pick or download an MP3 track to launch Pengu Music Player",
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                    },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier =
-                            Modifier.size(34.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(Color(0xFFF43F5E), Color(0xFF7C3AED))
-                                    )
-                                ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Audiotrack,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = activeMusic?.videoTitle ?: "Pengu Music Player & Dynamic Island",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text =
-                                if (activeMusic != null) "Tap to open Apple Blur / Expressive Player & Lyrics"
-                                else if (latestAudio != null) "Play: ${latestAudio.videoTitle}"
-                                else "Apple Blur • Squiggly Slider • Synced Lyrics • EQ",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        tint = Color(0xFF7C3AED),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
         }
 
         Spacer(Modifier.height(24.dp))

@@ -143,7 +143,10 @@ internal fun shouldPopBackToHomeForSheet(
         currentRoute != Route.HOME
 
 @Composable
-fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
+fun AppEntry(
+    dialogViewModel: DownloadDialogViewModel,
+    openUpdatePopupTrigger: Int = 0,
+) {
 
     val navController = rememberNavController()
     val context = LocalContext.current
@@ -158,9 +161,14 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
     val cookiesViewModel: CookiesViewModel = koinViewModel()
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    val versionReport = App.packageInfo.versionName.toString()
+    val versionReport =
+        remember { com.devrayan.pengu.util.HotfixManager.getEffectiveVersionName() }
     val appName = stringResource(R.string.app_name)
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        com.devrayan.pengu.util.HotfixManager.checkAndApplyHotfixInBackground(context)
+    }
 
     var showSplash by rememberSaveable { mutableStateOf(true) }
     var detectedClipboardUrl by remember { mutableStateOf<String?>(null) }
@@ -295,9 +303,6 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                                     }
                                 },
                                 onOpenBrowser = { url -> navigateToBrowser(url) },
-                                onOpenTools = {
-                                    navController.navigate(Route.TOOLS) { launchSingleTop = true }
-                                },
                                 onOpenPlayer = { id ->
                                     navController.navigate(Route.PLAYER id id) {
                                         launchSingleTop = true
@@ -308,11 +313,6 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                         animatedComposable(Route.DOWNLOAD_QUEUE) {
                             ProgressPage(
                                 onOpenCompletedFile = openPathInPlayerOrExternal,
-                                onNavigateToCustomTasks = {
-                                    navController.navigate(Route.TASK_LIST) {
-                                        launchSingleTop = true
-                                    }
-                                },
                                 onNavigateHome = {
                                     navController.navigate(Route.HOME) {
                                         launchSingleTop = true
@@ -608,8 +608,9 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                         )
                     }
 
-                    AppUpdater()
+                    AppUpdater(openUpdateTrigger = openUpdatePopupTrigger)
                     YtdlpUpdater()
+                    StartupPermissionsRequester(showSplash = showSplash)
 
                     if (showRateDialog) {
                         com.devrayan.pengu.ui.component.RatePenguDialog(

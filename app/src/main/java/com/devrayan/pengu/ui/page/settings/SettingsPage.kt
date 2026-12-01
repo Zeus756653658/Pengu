@@ -136,12 +136,6 @@ fun SettingsPage(onNavigateBack: () -> Unit, onNavigateTo: (String) -> Unit) {
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = it.calculateTopPadding(), bottom = 112.dp + navBottomInset),
         ) {
-            item {
-                com.devrayan.pengu.ui.component.PenguActivityStatsCard()
-            }
-            item {
-                com.devrayan.pengu.ui.component.DynamicIslandSettingEntry()
-            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 item {
                     AnimatedVisibility(

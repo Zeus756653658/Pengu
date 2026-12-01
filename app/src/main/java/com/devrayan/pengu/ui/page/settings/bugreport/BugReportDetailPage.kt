@@ -6,11 +6,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +49,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.devrayan.pengu.bugreport.BugReportViewModel
@@ -77,7 +79,14 @@ fun BugReportDetailPage(
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.canvas),
-                title = { Text("Bug Report Details", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        "Bug Report Details",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = { BackButton { onNavigateBack() } },
                 actions = {
                     if (record != null) {
@@ -109,8 +118,8 @@ fun BugReportDetailPage(
             modifier =
                 Modifier.fillMaxSize()
                     .background(palette.canvas)
-                    .padding(padding)
-                    .padding(horizontal = 16.dp),
+                    .padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
@@ -121,7 +130,10 @@ fun BugReportDetailPage(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            ) {
                                 Text(
                                     text = record.remoteId ?: "Pending Sync",
                                     fontFamily = FontFamily.Monospace,
@@ -172,18 +184,20 @@ fun BugReportDetailPage(
                                         contentColor = Color.White,
                                     ),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth().height(46.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             ) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Retry Submission Now", fontWeight = FontWeight.Bold)
+                                Text("Retry Submission Now", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }
                         } else {
                             OutlinedButton(
                                 onClick = { viewModel.refreshStatus(record.localId) },
                                 enabled = !state.isRefreshingStatus,
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth().height(46.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             ) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
@@ -191,6 +205,8 @@ fun BugReportDetailPage(
                                     if (state.isRefreshingStatus) "Refreshing..."
                                     else "Refresh Status from Server",
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
@@ -283,7 +299,7 @@ fun BugReportDetailPage(
 
             record.diagnostics?.let { diag ->
                 item {
-                    BugSectionCard(palette, modifier = Modifier.padding(bottom = 28.dp)) {
+                    BugSectionCard(palette) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 "Shared Redacted Diagnostics",

@@ -34,7 +34,6 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -94,7 +93,6 @@ private val speedRegex = Regex("""(\d+(?:\.\d+)?)\s*(Ki?B/s|Mi?B/s|Gi?B/s|B/s)""
 fun ProgressPage(
     downloader: DownloaderV2 = koinInject(),
     onOpenCompletedFile: (String) -> Unit = {},
-    onNavigateToCustomTasks: () -> Unit = {},
     onNavigateHome: () -> Unit = {},
 ) {
     val isDark = LocalDarkTheme.current.isDarkTheme()
@@ -177,46 +175,6 @@ fun ProgressPage(
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.weight(1f),
                     )
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color =
-                            if (runningTasks.isNotEmpty()) Color(0xFF7C3AED).copy(alpha = 0.14f)
-                            else Color(0xFF10B981).copy(alpha = 0.12f),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier =
-                                    Modifier.size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (runningTasks.isNotEmpty()) Color(0xFF7C3AED)
-                                            else Color(0xFF10B981)
-                                        )
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text =
-                                    if (runningTasks.isNotEmpty()) "Surfing • ${runningTasks.size}"
-                                    else "Idle",
-                                color =
-                                    if (runningTasks.isNotEmpty()) Color(0xFF7C3AED)
-                                    else Color(0xFF10B981),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    IconButton(onClick = onNavigateToCustomTasks) {
-                        Icon(
-                            imageVector = Icons.Filled.Terminal,
-                            contentDescription = "Command Tasks",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
                 }
             }
 
@@ -260,9 +218,8 @@ fun ProgressPage(
                     }
                 }
             }
-
-            // Hero gradient progress summary card (VidSnap Screen 3)
-            item {
+            // Show the summary only when there is active work to summarize.
+            if (activeTasks.isNotEmpty()) item {
                 val heroGradient =
                     Brush.linearGradient(
                         listOf(Color(0xFF6366F1), Color(0xFFD946EF), Color(0xFFF43F5E))

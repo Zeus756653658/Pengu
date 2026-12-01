@@ -1,0 +1,9 @@
+{
+  "targetVersion": "1.3.3-beta.6",
+  "hotfixPatch": 0,
+  "displayVersion": "1.3.4-beta.6",
+  "zipUrl": "",
+  "sha256": "",
+  "notes": "Hotfix manifest template for Pengu background zip updates.",
+  "autoRestart": true
+}

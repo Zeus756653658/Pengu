@@ -47,7 +47,7 @@ android {
         applicationId = "com.devrayan.pengu"
         minSdk = 24
         targetSdk = 35
-        versionCode = 102_000_400
+        versionCode = 103_030_260
         check(versionCode == currentVersionCode)
 
         versionName = baseVersionName
@@ -210,18 +210,23 @@ tasks.matching {
 
 tasks.register("exportApks") {
     description = "Copies built APKs to a dedicated easy-to-access folder on the Desktop"
+    val apkOutputDir = layout.buildDirectory.dir("outputs/apk")
+    val userHome = System.getProperty("user.home")
     doLast {
-        val desktopFolder = File(System.getProperty("user.home"), "Desktop/Pengu_APKs")
+        val desktopFolder = File(userHome, "Desktop/Pengu_APKs")
         if (!desktopFolder.exists()) {
             desktopFolder.mkdirs()
         }
-        val apkTree = fileTree(layout.buildDirectory.dir("outputs/apk")).matching {
-            include("**/*.apk")
-        }
-        apkTree.forEach { apkFile ->
-            val target = File(desktopFolder, apkFile.name)
-            apkFile.copyTo(target, overwrite = true)
-            println("Exported APK to: ${target.absolutePath}")
+        val sourceRoot = apkOutputDir.get().asFile
+        if (sourceRoot.exists()) {
+            sourceRoot
+                .walkTopDown()
+                .filter { it.isFile && it.extension.equals("apk", ignoreCase = true) }
+                .forEach { apkFile ->
+                    val target = File(desktopFolder, apkFile.name)
+                    apkFile.copyTo(target, overwrite = true)
+                    println("Exported APK to: ${target.absolutePath}")
+                }
         }
     }
 }

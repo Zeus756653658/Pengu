@@ -124,9 +124,6 @@ const val PENGU_SLIDER_STYLE = "pengu_slider_style"
 const val PENGU_EQ_ENABLED = "pengu_eq_enabled"
 const val PENGU_EQ_PRESET = "pengu_eq_preset"
 const val PENGU_BASS_STRENGTH = "pengu_bass_strength"
-const val PENGU_ISLAND_ENABLED = "pengu_island_enabled"
-const val PENGU_OVERLAY_ISLAND_ENABLED = "pengu_overlay_island_enabled"
-const val PENGU_ISLAND_OFFSET_DP = "pengu_island_offset_dp"
 const val RATE_STARRED_OR_DISMISSED = "rate_starred_or_dismissed"
 const val RATE_PROMPT_HISTORY = "rate_prompt_history"
 
@@ -135,7 +132,19 @@ const val BETA_ENROLLMENT_STATUS = "beta_enrollment_status"
 const val BETA_TESTER_ID = "beta_tester_id"
 const val BETA_INVITE_CODE = "beta_invite_code"
 const val BETA_SERVER_URL = "beta_server_url"
+const val DEFAULT_BETA_SERVER_URL = "https://pengu-beta-backend-production.up.railway.app"
+const val LAST_NOTIFIED_UPDATE_VERSION = "last_notified_update_version"
+const val NOTIFICATION_PERMISSION_ASKED = "notification_permission_asked"
+const val STORAGE_PERMISSION_ASKED = "storage_permission_asked"
 const val BUG_REPORT_RECORDS = "bug_report_records"
+
+const val HOTFIX_MANIFEST_URL = "hotfix_manifest_url"
+const val DEFAULT_HOTFIX_MANIFEST_URL =
+    "https://raw.githubusercontent.com/Zeus756653658/Pengu/main/hotfix.json"
+const val HOTFIX_BASE_VERSION = "hotfix_base_version"
+const val HOTFIX_APPLIED_PATCH = "hotfix_applied_patch"
+const val HOTFIX_DISPLAY_VERSION = "hotfix_display_version"
+const val HOTFIX_AUTO_CHECK = "hotfix_auto_check"
 
 private const val INTERVAL_DAY = 86_400_000L
 private const val INTERVAL_WEEK = 86_400_000L * 7
@@ -230,6 +239,8 @@ private val StringPreferenceDefaults =
         CUSTOM_OUTPUT_TEMPLATE to DownloadUtil.OUTPUT_TEMPLATE_ID,
         BETA_ENROLLMENT_TYPE to "none",
         BETA_ENROLLMENT_STATUS to "not_enrolled",
+        BETA_SERVER_URL to DEFAULT_BETA_SERVER_URL,
+        HOTFIX_MANIFEST_URL to DEFAULT_HOTFIX_MANIFEST_URL,
     )
 
 private val BooleanPreferenceDefaults =
@@ -244,9 +255,10 @@ private val BooleanPreferenceDefaults =
         USE_CUSTOM_AUDIO_PRESET to false,
         CLEAN_FILENAMES to true,
         PENGU_EQ_ENABLED to false,
-        PENGU_ISLAND_ENABLED to false,
-        PENGU_OVERLAY_ISLAND_ENABLED to false,
         RATE_STARRED_OR_DISMISSED to false,
+        NOTIFICATION_PERMISSION_ASKED to false,
+        STORAGE_PERMISSION_ASKED to false,
+        HOTFIX_AUTO_CHECK to true,
     )
 
 private val IntPreferenceDefaults =
@@ -264,7 +276,6 @@ private val IntPreferenceDefaults =
         PENGU_SLIDER_STYLE to 0,
         PENGU_EQ_PRESET to 0,
         PENGU_BASS_STRENGTH to 0,
-        PENGU_ISLAND_OFFSET_DP to 0,
         UPDATE_CHANNEL to
             if (
                 BuildConfig.VERSION_NAME.let {

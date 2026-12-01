@@ -8,6 +8,7 @@ import com.devrayan.pengu.App
 import com.devrayan.pengu.BuildConfig
 import com.devrayan.pengu.util.BETA_SERVER_URL
 import com.devrayan.pengu.util.BUG_REPORT_RECORDS
+import com.devrayan.pengu.util.DEFAULT_BETA_SERVER_URL
 import com.devrayan.pengu.util.PreferenceUtil.getString
 import com.devrayan.pengu.util.PreferenceUtil.updateString
 import com.devrayan.pengu.util.UpdateUtil
@@ -51,7 +52,8 @@ class MmkvBugReportStore : BugReportLocalStore {
         BUG_REPORT_RECORDS.updateString(json.encodeToString(records))
     }
 
-    override fun getServerUrl(): String = BETA_SERVER_URL.getString().trim().trimEnd('/')
+    override fun getServerUrl(): String =
+        BETA_SERVER_URL.getString().trim().trimEnd('/').ifEmpty { DEFAULT_BETA_SERVER_URL }
 
     override fun setServerUrl(url: String) {
         BETA_SERVER_URL.updateString(url.trim().trimEnd('/'))

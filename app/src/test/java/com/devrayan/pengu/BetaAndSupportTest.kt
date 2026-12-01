@@ -2,9 +2,12 @@ package com.devrayan.pengu
 
 import com.devrayan.pengu.beta.BetaRepository
 import com.devrayan.pengu.beta.ReleaseCategory
+import com.devrayan.pengu.util.BETA_SERVER_URL
+import com.devrayan.pengu.util.DEFAULT_BETA_SERVER_URL
 import com.devrayan.pengu.util.PRE_RELEASE
 import com.devrayan.pengu.util.STABLE
 import com.devrayan.pengu.util.UpdateUtil
+import com.devrayan.pengu.util.getStringDefault
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -167,5 +170,126 @@ class BetaAndSupportTest {
         assertEquals(2, parsed.experimentalFeatures.size)
         assertEquals(2, parsed.knownBugs.size)
         assertEquals(expectedHash, parsed.sha256Hex)
+    }
+
+    @Test
+    fun defaultBetaServerUrl_pointsToHttpsRailwayBackend() {
+        assertTrue(UpdateUtil.isHttpsUrl(DEFAULT_BETA_SERVER_URL))
+        assertEquals(DEFAULT_BETA_SERVER_URL, BETA_SERVER_URL.getStringDefault())
+        assertTrue(DEFAULT_BETA_SERVER_URL.startsWith("https://"))
+    }
+
+    @Test
+    fun updateUtil_mapsServerReleasesAndResolvesRelativeApks() {
+        val base = DEFAULT_BETA_SERVER_URL
+        assertEquals(
+            "$base/apks/Pengu-1.3.2-beta.1.apk",
+            UpdateUtil.resolveServerApkUrl(base, "/apks/Pengu-1.3.2-beta.1.apk"),
+        )
+        assertNull(UpdateUtil.resolveServerApkUrl(base, "http://insecure.example.com/app.apk"))
+
+        val validSha = "d4e5".repeat(16)
+        val pushedBeta =
+            UpdateUtil.ServerReleaseDto(
+                id = "rel_1",
+                version = "1.3.2-beta.1",
+                channel = "beta",
+                releaseNotes = "- New live update alerts",
+                apkUrl = "/apks/Pengu-1.3.2-beta.1.apk",
+                sha256 = validSha,
+                enabled = true,
+            )
+        val disabledBeta =
+            pushedBeta.copy(id = "rel_2", version = "1.3.3-beta.1", enabled = false)
+        val archivedRel =
+            pushedBeta.copy(id = "rel_3", version = "1.3.4-beta.1", channel = "archived")
+        val pushedStable =
+            pushedBeta.copy(id = "rel_4", version = "1.4.0", channel = "stable")
+
+        val mapped =
+            listOfNotNull(
+                UpdateUtil.mapServerReleaseToRelease(pushedBeta, base),
+                UpdateUtil.mapServerReleaseToRelease(disabledBeta, base),
+                UpdateUtil.mapServerReleaseToRelease(archivedRel, base),
+                UpdateUtil.mapServerReleaseToRelease(pushedStable, base),
+            )
+
+        assertEquals(2, mapped.size)
+        val betaPicked = UpdateUtil.selectLatestReleaseForChannel(mapped, PRE_RELEASE)
+        val stablePicked = UpdateUtil.selectLatestReleaseForChannel(mapped, STABLE)
+        assertEquals("v1.3.2-beta.1", betaPicked?.tagName)
+        assertEquals(
+            "$base/apks/Pengu-1.3.2-beta.1.apk",
+            betaPicked?.assets?.firstOrNull()?.browserDownloadUrl,
+        )
+        assertEquals("sha256:$validSha", betaPicked?.assets?.firstOrNull()?.digest)
+        assertEquals("v1.4.0", stablePicked?.tagName)
+    }
+
+    @Test
+    fun betaRepository_extractPlainErrorMessage_stripsRawHttpAndJson() {
+        // Server JSON error message (like in user screenshot)
+        val jsonError = """{"error":"Closed Beta is not accepting requests"}"""
+        assertEquals(
+            "Closed Beta is not accepting requests",
+            BetaRepository.extractPlainErrorMessage(403, jsonError),
+        )
+
+        // Server message alternative key
+        val jsonMsg = """{"message":"Seats are full"}"""
+        assertEquals(
+            "Seats are full",
+            BetaRepository.extractPlainErrorMessage(403, jsonMsg),
+        )
+
+        // Fallback for non-JSON or blank error
+        assertEquals(
+            "Access denied. Please check your invite code or try again later.",
+            BetaRepository.extractPlainErrorMessage(403, "Not Authorized"),
+        )
+        assertEquals(
+            "Server is temporarily unavailable. Please try again later.",
+            BetaRepository.extractPlainErrorMessage(503, ""),
+        )
+    }
+
+    @Test
+    fun hotfixManager_computesPatchedVersionsAndValidatesManifests() {
+        assertEquals("1.0.1", com.devrayan.pengu.util.HotfixManager.computePatchedVersion("1.0.0", 1))
+        assertEquals(
+            "1.3.4-beta.6",
+            com.devrayan.pengu.util.HotfixManager.computePatchedVersion("1.3.3-beta.6", 1),
+        )
+
+        val valid =
+            com.devrayan.pengu.util.HotfixManager.HotfixManifest(
+                targetVersion = "1.3.3-beta.6",
+                hotfixPatch = 1,
+                zipUrl = "https://github.com/Zeus756653658/Pengu/releases/download/hotfix/patch.zip",
+            )
+        assertTrue(
+            com.devrayan.pengu.util.HotfixManager.isManifestApplicable(
+                manifest = valid,
+                currentBaseVersion = "1.3.3-beta.6",
+                appliedBaseVersion = "",
+                appliedPatch = 0,
+            )
+        )
+        assertFalse(
+            com.devrayan.pengu.util.HotfixManager.isManifestApplicable(
+                manifest = valid,
+                currentBaseVersion = "1.3.3-beta.6",
+                appliedBaseVersion = "1.3.3-beta.6",
+                appliedPatch = 1,
+            )
+        )
+        assertFalse(
+            com.devrayan.pengu.util.HotfixManager.isManifestApplicable(
+                manifest = valid.copy(zipUrl = "http://insecure.example.com/patch.zip"),
+                currentBaseVersion = "1.3.3-beta.6",
+                appliedBaseVersion = "",
+                appliedPatch = 0,
+            )
+        )
     }
 }

@@ -208,7 +208,6 @@ fun DownloadPageV2(
     onMenuOpen: (() -> Unit) = {},
     onNavigateToRoute: ((String) -> Unit) = {},
     onOpenBrowser: ((String) -> Unit) = {},
-    onOpenTools: (() -> Unit) = {},
     onOpenPlayer: ((Int) -> Unit) = {},
     dialogViewModel: DownloadDialogViewModel,
     downloader: DownloaderV2 = koinInject(),
@@ -233,11 +232,6 @@ fun DownloadPageV2(
     var pendingDuplicateAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val taskStateMap = downloader.getTaskStateMap()
-    val activeDownloadCount =
-        taskStateMap.values.count {
-            it.downloadState is Task.DownloadState.Running ||
-                it.downloadState is Task.DownloadState.FetchingInfo
-        }
 
     fun runWithDuplicateCheck(url: String, proceed: () -> Unit) {
         val trimmed = url.trim()
@@ -263,7 +257,6 @@ fun DownloadPageV2(
         modifier = modifier,
         taskDownloadStateMap = taskStateMap,
         recentDownloads = recentDownloads,
-        activeDownloadCount = activeDownloadCount,
         downloadCallback = {
             view.slightHapticFeedback()
             dialogViewModel.postAction(Action.ShowSheet())
@@ -283,7 +276,6 @@ fun DownloadPageV2(
             showQuickSheet = true
         },
         onOpenBrowser = onOpenBrowser,
-        onOpenTools = onOpenTools,
         onOpenPlayer = onOpenPlayer,
         onNavigateToDownloads = {
             onNavigateToRoute(com.devrayan.pengu.ui.common.Route.DOWNLOADS)
@@ -449,13 +441,11 @@ fun DownloadPageImplV2(
     modifier: Modifier = Modifier,
     taskDownloadStateMap: SnapshotStateMap<Task, Task.State>,
     recentDownloads: List<DownloadedVideoInfo> = emptyList(),
-    activeDownloadCount: Int = 0,
     downloadCallback: () -> Unit = {},
     onDownloadUrl: (String) -> Unit = {},
     onVideoDownloadClick: () -> Unit = {},
     onAudioDownloadClick: () -> Unit = {},
     onOpenBrowser: (String) -> Unit = {},
-    onOpenTools: () -> Unit = {},
     onOpenPlayer: (Int) -> Unit = {},
     onNavigateToDownloads: () -> Unit = {},
     onMenuOpen: (() -> Unit) = {},
@@ -515,12 +505,10 @@ fun DownloadPageImplV2(
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     VidSnapHomeHub(
                         recentDownloads = recentDownloads,
-                        activeDownloadCount = activeDownloadCount,
                         onDownloadUrl = onDownloadUrl,
                         onVideoDownloadClick = onVideoDownloadClick,
                         onAudioDownloadClick = onAudioDownloadClick,
                         onOpenBrowser = onOpenBrowser,
-                        onOpenTools = onOpenTools,
                         onOpenPlayer = onOpenPlayer,
                         onNavigateToDownloads = onNavigateToDownloads,
                         onMenuOpen = onMenuOpen,

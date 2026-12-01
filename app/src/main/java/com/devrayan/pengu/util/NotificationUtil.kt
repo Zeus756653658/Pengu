@@ -23,6 +23,8 @@ import com.devrayan.pengu.NotificationActionReceiver.Companion.NOTIFICATION_ID_K
 import com.devrayan.pengu.NotificationActionReceiver.Companion.TASK_ID_KEY
 import com.devrayan.pengu.R
 import com.devrayan.pengu.util.PreferenceUtil.getBoolean
+import com.devrayan.pengu.util.PreferenceUtil.getString
+import com.devrayan.pengu.util.PreferenceUtil.updateString
 
 private const val TAG = "NotificationUtil"
 
@@ -35,10 +37,13 @@ object NotificationUtil {
     private const val CHANNEL_ID = "download_notification"
     private const val SERVICE_CHANNEL_ID = "download_service"
     const val MEDIA_CHANNEL_ID = "media_playback"
+    const val UPDATE_CHANNEL_ID = "app_update"
     private const val NOTIFICATION_GROUP_ID = "pengu.download.notification"
     private const val DEFAULT_NOTIFICATION_ID = 100
     const val SERVICE_NOTIFICATION_ID = 123
     const val MEDIA_NOTIFICATION_ID = 124
+    const val UPDATE_NOTIFICATION_ID = 125
+    const val EXTRA_OPEN_UPDATE_POPUP = "com.devrayan.pengu.open_update_popup"
     private lateinit var serviceNotification: Notification
 
     //    private var builder =
@@ -66,15 +71,23 @@ object NotificationUtil {
             }
         val mediaChannel =
             NotificationChannel(MEDIA_CHANNEL_ID, "Media Player", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Background audio playback & Dynamic Island controls"
+                description = "Background audio playback controls"
                 group = NOTIFICATION_GROUP_ID
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 setSound(null, null)
+            }
+        val updateChannel =
+            NotificationChannel(UPDATE_CHANNEL_ID, "App Updates", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Notifications when a new Pengu app update is pushed"
+                group = NOTIFICATION_GROUP_ID
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                enableVibration(true)
             }
         notificationManager.createNotificationChannelGroup(channelGroup)
         notificationManager.createNotificationChannel(channel)
         notificationManager.createNotificationChannel(serviceChannel)
         notificationManager.createNotificationChannel(mediaChannel)
+        notificationManager.createNotificationChannel(updateChannel)
     }
 
     fun notifyProgress(
@@ -383,6 +396,74 @@ object NotificationUtil {
 
     fun cancelMediaNotification() {
         notificationManager.cancel(MEDIA_NOTIFICATION_ID)
+    }
+
+    fun showAppUpdateNotification(
+        versionName: String,
+        title: String,
+        releaseNotes: String,
+    ) {
+        if (!NOTIFICATION.getBoolean() || !areNotificationsEnabled()) return
+        val cleanSummary =
+            releaseNotes
+                .lineSequence()
+                .map { it.trim().replace(Regex("^[#>*\\-•`]+\\s*"), "").replace("**", "").replace("`", "") }
+                .firstOrNull { it.isNotBlank() && !it.startsWith("---") }
+                ?.take(140)
+                ?: "Tap to view release notes and install Pengu v$versionName."
+
+        val openPopupIntent =
+            PendingIntent.getActivity(
+                context.applicationContext,
+                UPDATE_NOTIFICATION_ID,
+                Intent(context.applicationContext, com.devrayan.pengu.MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra(EXTRA_OPEN_UPDATE_POPUP, true)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+
+        val cleanVersion = versionName.removePrefix("v").removePrefix("V")
+        val notifTitle = "Pengu Update Available · v$cleanVersion"
+        val bodyText =
+            if (title.isNotBlank() && !title.equals("Pengu $cleanVersion", ignoreCase = true)) {
+                "$title — $cleanSummary"
+            } else {
+                cleanSummary
+            }
+
+        val notification =
+            NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_pengu)
+                .setContentTitle(notifTitle)
+                .setContentText(bodyText)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+                .setAutoCancel(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setContentIntent(openPopupIntent)
+                .addAction(
+                    R.drawable.ic_stat_pengu,
+                    "Update Now",
+                    openPopupIntent,
+                )
+                .build()
+
+        notificationManager.notify(UPDATE_NOTIFICATION_ID, notification)
+    }
+
+    fun notifyUpdateIfNeeded(versionKey: String, title: String, releaseNotes: String): Boolean {
+        val normalizedKey = versionKey.trim()
+        if (normalizedKey.isBlank()) return false
+        if (LAST_NOTIFIED_UPDATE_VERSION.getString() == normalizedKey) return false
+        LAST_NOTIFIED_UPDATE_VERSION.updateString(normalizedKey)
+        showAppUpdateNotification(
+            versionName = normalizedKey,
+            title = title,
+            releaseNotes = releaseNotes,
+        )
+        return true
     }
 
     fun areNotificationsEnabled(): Boolean {

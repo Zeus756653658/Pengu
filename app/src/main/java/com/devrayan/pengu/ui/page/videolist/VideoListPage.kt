@@ -214,14 +214,6 @@ fun VideoListPage(
 
     val selectedItemIds = remember(videoList, viewState) { mutableStateListOf<Int>() }
 
-    LaunchedEffect(isSelectEnabled) {
-        onSelectionModeChanged(isSelectEnabled)
-        if (!isSelectEnabled) {
-            delay(200)
-            selectedItemIds.clear()
-        }
-    }
-
     DisposableEffect(Unit) {
         onDispose { onSelectionModeChanged(false) }
     }
@@ -274,6 +266,14 @@ fun VideoListPage(
 
     var showRemoveDialog by remember { mutableStateOf(false) }
     var showBottomSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isSelectEnabled, showBottomSheet) {
+        onSelectionModeChanged(isSelectEnabled || showBottomSheet)
+        if (!isSelectEnabled) {
+            delay(200)
+            selectedItemIds.clear()
+        }
+    }
 
     BackHandler(isSelectEnabled || viewState.isSearching) {
         if (isSelectEnabled) {
