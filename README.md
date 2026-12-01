@@ -2,7 +2,7 @@
 
 ### Modern Video & Audio Downloader for Android
 
-**Version:** `1.3.3-beta.6`  
+**Version:** `1.3.4-beta.7`  
 **Repository:** [github.com/Zeus756653658/Pengu](https://github.com/Zeus756653658/Pengu)  
 **Publisher / Developer:** **Dev Rayan**  
 **License:** [GNU General Public License v3.0](LICENSE) (Open Source)
