@@ -151,6 +151,12 @@ class App : Application() {
         fun startService() {
             if (isServiceRunning) return
             Intent(context.applicationContext, DownloadService::class.java).also { intent ->
+                runCatching {
+                    androidx.core.content.ContextCompat.startForegroundService(
+                        context.applicationContext,
+                        intent,
+                    )
+                }
                 context.applicationContext.bindService(intent, connection, Context.BIND_AUTO_CREATE)
             }
         }

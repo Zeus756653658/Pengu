@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -60,9 +62,12 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -75,6 +80,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -248,848 +254,421 @@ fun BetaProgramPage(
     val state by viewModel.uiState.collectAsState()
     val overview = state.overview
     val tokens = rememberBetaTokens()
+    val isDark = LocalDarkTheme.current.isDarkTheme()
 
-    var selectedTrackTab by rememberSaveable { mutableIntStateOf(0) }
+    var showMenu by remember { mutableStateOf(false) }
+    var showInviteDialog by rememberSaveable { mutableStateOf(false) }
     var closedInviteCode by rememberSaveable { mutableStateOf("") }
 
+    // Better-UI-UX `dark-deep` + Pengu Ice-Violet 60-30-10 tokens
+    val canvasBg = if (isDark) Color(0xFF020617) else Color(0xFFF8FAFC)
+    val surfaceCard = if (isDark) Color(0xFF0F172A) else Color(0xFFFFFFFF)
+    val surfaceBorder = if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0)
+    val openCardBrush =
+        Brush.linearGradient(
+            if (isDark) listOf(Color(0xFF171E3A), Color(0xFF0F172A))
+            else listOf(Color(0xFFEEF2FF), Color(0xFFFFFFFF))
+        )
+    val openCardBorder = if (isDark) Color(0xFF312E81) else Color(0xFFC7D2FE)
+    val textPrimary = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
+    val textSecondary = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569)
+    val accentIndigo = if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)
+    val accentCyan = if (isDark) Color(0xFF22D3EE) else Color(0xFF0891B2)
+    val accentEmerald = if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+
+    val isOpenEnrolled =
+        overview?.enrollmentType == BetaEnrollmentType.OPEN &&
+            overview.enrollmentStatus == BetaEnrollmentStatus.ACTIVE
+    val isClosedEnrolled =
+        overview?.enrollmentType == BetaEnrollmentType.CLOSED &&
+            overview.enrollmentStatus == BetaEnrollmentStatus.ACTIVE
+    val openAvailable = overview?.config?.openBetaEnabled != false
+    val closedAvailable = overview?.config?.closedBetaEnabled == true
+    val remoteBeta = overview?.latestBeta
+    val installedVer = overview?.installedVersion ?: BuildConfig.VERSION_NAME
+
     Scaffold(
-        containerColor = tokens.canvas,
+        containerColor = canvasBg,
         modifier = Modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = tokens.canvas),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = canvasBg),
                 title = {
                     Text(
                         "Beta Program",
-                        fontWeight = FontWeight.ExtraBold,
-                        color = tokens.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        color = textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
                 navigationIcon = { BackButton { onNavigateBack() } },
                 actions = {
-                    IconButton(onClick = { viewModel.refresh() }) {
-                        Icon(
-                            Icons.Rounded.Refresh,
-                            contentDescription = "Refresh Beta Info",
-                            tint = tokens.textPrimary,
-                        )
-                    }
-                    IconButton(onClick = { onNavigateTo(Route.BETA_MY_PROGRAM) }) {
-                        Icon(
-                            Icons.Rounded.Security,
-                            contentDescription = "My Testing Program",
-                            tint = tokens.violet,
-                        )
+                    Box {
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(
+                                Icons.Rounded.MoreVert,
+                                contentDescription = "More options",
+                                tint = textPrimary,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showMenu,
+                            onDismissRequest = { showMenu = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Refresh status") },
+                                onClick = {
+                                    showMenu = false
+                                    viewModel.refresh()
+                                },
+                            )
+                            if (remoteBeta != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Release details") },
+                                    onClick = {
+                                        showMenu = false
+                                        viewModel.selectRelease(remoteBeta)
+                                        onNavigateTo(Route.BETA_RELEASE_DETAIL)
+                                    },
+                                )
+                            }
+                            if (isOpenEnrolled || isClosedEnrolled) {
+                                DropdownMenuItem(
+                                    text = { Text("Leave beta program") },
+                                    onClick = {
+                                        showMenu = false
+                                        viewModel.leaveBetaAndSwitchToStable()
+                                    },
+                                )
+                            }
+                        }
                     }
                 },
             )
         },
     ) { padding ->
-        val installedVer = overview?.installedVersion ?: BuildConfig.VERSION_NAME
-        val remoteBeta = overview?.latestBeta
-        val hasNewerRemoteBeta =
-            remoteBeta != null && remoteBeta.versionName.toVersion() > installedVer.toVersion()
-
         LazyColumn(
-            modifier =
-                Modifier.fillMaxSize()
-                    .background(tokens.canvas)
-                    .padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
+            modifier = Modifier.fillMaxSize().background(canvasBg).padding(padding),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item { StatusBanners(state = state, tokens = tokens, onDismiss = { viewModel.clearMessages() }) }
 
-            // Hero Status + Version Comparison Rail
+            // Minimal Pengu Version & Track Strip
             item {
-                val heroGradient =
-                    Brush.linearGradient(
-                        listOf(
-                            Color(0xFF4338CA),
-                            Color(0xFF6D28D9),
-                            Color(0xFF7C3AED),
-                        )
-                    )
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .border(
-                                1.dp,
-                                Color.White.copy(alpha = 0.16f),
-                                RoundedCornerShape(24.dp),
-                            ),
+                    shape = RoundedCornerShape(16.dp),
+                    color = surfaceCard,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, surfaceBorder),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth().background(heroGradient).padding(20.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                ) {
-                                    Box(
-                                        modifier =
-                                            Modifier.size(44.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(Color.White)
-                                                .padding(4.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Image(
-                                            painter = painterResource(id = R.drawable.pengu_logo),
-                                            contentDescription = "Pengu Logo",
-                                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp)),
-                                        )
-                                    }
-                                    Column {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Text(
-                                                text = "EARLY ACCESS",
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                letterSpacing = 0.9.sp,
-                                                color = Color.White.copy(alpha = 0.8f),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                            )
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = Color.White.copy(alpha = 0.22f),
-                                            ) {
-                                                Text(
-                                                    text = "BETA",
-                                                    color = Color.White,
-                                                    fontSize = 9.5.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    letterSpacing = 0.7.sp,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                                )
-                                            }
-                                        }
-                                        Text(
-                                            text = "Pengu Testing Hub",
-                                            fontSize = 18.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-
-                                val (badgeIcon, badgeLabel) =
-                                    when (overview?.enrollmentStatus) {
-                                        BetaEnrollmentStatus.ACTIVE ->
-                                            Icons.Rounded.CheckCircle to "Active"
-                                        BetaEnrollmentStatus.PENDING_APPROVAL ->
-                                            Icons.Rounded.Schedule to "Pending"
-                                        else -> Icons.Rounded.Shield to "Standard"
-                                    }
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color.White.copy(alpha = 0.2f),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = badgeIcon,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                        Text(
-                                            text = badgeLabel,
-                                            color = Color.White,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Tabular Build Timeline
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = Color.White.copy(alpha = 0.14f),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Column(modifier = Modifier.padding(12.dp)) {
-                                        Text(
-                                            "INSTALLED",
-                                            color = Color.White.copy(alpha = 0.72f),
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.7.sp,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                        Spacer(Modifier.height(2.dp))
-                                        Text(
-                                            "v$installedVer",
-                                            color = Color.White,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 14.sp,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                    contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = Color.White.copy(alpha = 0.14f),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Column(modifier = Modifier.padding(12.dp)) {
-                                        Text(
-                                            "LATEST BETA",
-                                            color = Color.White.copy(alpha = 0.72f),
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.7.sp,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                        Spacer(Modifier.height(2.dp))
-                                        Text(
-                                            text =
-                                                if (hasNewerRemoteBeta) "v${remoteBeta!!.versionName}"
-                                                else "Up to date",
-                                            color = Color.White,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 14.sp,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
-
-                            val activeCh =
-                                if (overview?.updateChannel == PRE_RELEASE) "Beta Channel"
-                                else "Stable Channel"
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Pengu v$installedVer",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = textPrimary,
+                            )
                             Text(
                                 text =
-                                    "Track: $activeCh  ·  Tier: ${overview?.enrollmentType?.label ?: "Not Enrolled"}",
-                                color = Color.White.copy(alpha = 0.88f),
+                                    when {
+                                        isClosedEnrolled -> "Closed Beta active"
+                                        isOpenEnrolled -> "Open Beta active"
+                                        else -> "Stable release channel"
+                                    },
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
+                                color = textSecondary,
                             )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color =
+                                (if (isOpenEnrolled || isClosedEnrolled) accentEmerald else accentIndigo)
+                                    .copy(alpha = 0.14f),
+                        ) {
+                            Text(
+                                text =
+                                    when {
+                                        isClosedEnrolled -> "CLOSED BETA"
+                                        isOpenEnrolled -> "OPEN BETA"
+                                        else -> "STABLE"
+                                    },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp,
+                                color = if (isOpenEnrolled || isClosedEnrolled) accentEmerald else accentIndigo,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                }
+            }
 
+            // Card 1: Open Beta
+            item {
+                Box(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(openCardBrush)
+                            .border(1.dp, openCardBorder, RoundedCornerShape(22.dp))
+                            .padding(20.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                if (hasNewerRemoteBeta) {
-                                    Button(
-                                        onClick = {
-                                            viewModel.selectRelease(remoteBeta!!)
-                                            onNavigateTo(Route.BETA_RELEASE_DETAIL)
-                                        },
-                                        colors =
-                                            ButtonDefaults.buttonColors(
-                                                containerColor = Color.White,
-                                                contentColor = Color(0xFF4338CA),
-                                            ),
-                                        shape = RoundedCornerShape(14.dp),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.Download,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(17.dp),
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            "Beta APK",
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.5.sp,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                } else {
-                                    Button(
-                                        onClick = { onNavigateTo(Route.BETA_MY_PROGRAM) },
-                                        colors =
-                                            ButtonDefaults.buttonColors(
-                                                containerColor = Color.White,
-                                                contentColor = Color(0xFF4338CA),
-                                            ),
-                                        shape = RoundedCornerShape(14.dp),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.Security,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(17.dp),
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            "My Program",
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.5.sp,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                                FilledTonalButton(
-                                    onClick = { onNavigateTo(Route.BETA_HISTORY) },
-                                    colors =
-                                        ButtonDefaults.filledTonalButtonColors(
-                                            containerColor = Color.White.copy(alpha = 0.2f),
-                                            contentColor = Color.White,
-                                        ),
-                                    shape = RoundedCornerShape(14.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                Box(
+                                    modifier =
+                                        Modifier.size(34.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(accentIndigo.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        Icons.Rounded.History,
+                                        Icons.Rounded.Science,
                                         contentDescription = null,
-                                        modifier = Modifier.size(17.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        "History",
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.5.sp,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
+                                        tint = accentIndigo,
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
+                                Text(
+                                    text = "Open Beta",
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = textPrimary,
+                                )
                             }
+                            Text(
+                                text =
+                                    when {
+                                        isOpenEnrolled -> "Joined"
+                                        openAvailable -> "Open"
+                                        else -> "Full"
+                                    },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isOpenEnrolled) accentEmerald else accentIndigo,
+                            )
                         }
-                    }
-                }
-            }
 
-            if (state.isLoading && overview == null) {
-                item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = tokens.violet)
-                    }
-                }
-            }
-
-            // Interactive Open vs Closed Beta Selector Card
-            item {
-                val isOpenActive =
-                    overview?.enrollmentType == BetaEnrollmentType.OPEN &&
-                        overview.enrollmentStatus == BetaEnrollmentStatus.ACTIVE
-                val isClosedActive =
-                    overview?.enrollmentType == BetaEnrollmentType.CLOSED &&
-                        overview.enrollmentStatus == BetaEnrollmentStatus.ACTIVE
-                val isPending =
-                    overview?.enrollmentType == BetaEnrollmentType.CLOSED &&
-                        overview.enrollmentStatus == BetaEnrollmentStatus.PENDING_APPROVAL
-
-                BetaCardContainer(
-                    tokens = tokens,
-                    highlightedBorder =
-                        if (isOpenActive || isClosedActive) tokens.violet else null,
-                    modifier = Modifier.animateContentSize(tween(250, easing = FastOutSlowInEasing)),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Text(
-                            "CHOOSE TESTING PROGRAM",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.9.sp,
-                            color = tokens.violet,
+                            text = "Early access to upcoming Pengu features and improvements.",
+                            fontSize = 13.5.sp,
+                            lineHeight = 19.sp,
+                            color = textSecondary,
                         )
 
-                        // Sleek 2-option Segmented Switcher
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = tokens.softTint,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(modifier = Modifier.padding(4.dp)) {
-                                SegmentedProgramPill(
-                                    title = "Open Beta",
-                                    selected = selectedTrackTab == 0,
-                                    accent = tokens.violet,
-                                    textPrimary = tokens.textPrimary,
-                                    onClick = { selectedTrackTab = 0 },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                SegmentedProgramPill(
-                                    title = "Closed Beta",
-                                    selected = selectedTrackTab == 1,
-                                    accent = tokens.violet,
-                                    textPrimary = tokens.textPrimary,
-                                    onClick = { selectedTrackTab = 1 },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-
-                        if (selectedTrackTab == 0) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    "Public Early Access",
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = tokens.textPrimary,
-                                    modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
-                                )
-                                if (isOpenActive) {
-                                    SemanticBetaBadge(
-                                        label = "JOINED",
-                                        color = tokens.emerald,
-                                        icon = Icons.Rounded.CheckCircle,
-                                    )
-                                }
-                            }
-                            ProgramBenefitRow(
-                                icon = Icons.Rounded.FlashOn,
-                                tint = tokens.violet,
-                                text = "Instant access with zero manual approval required.",
-                                textColor = tokens.textSecondary,
-                            )
-                            ProgramBenefitRow(
-                                icon = Icons.Rounded.VerifiedUser,
-                                tint = tokens.emerald,
-                                text = "Every APK is verified over HTTPS with SHA-256 & signing cert.",
-                                textColor = tokens.textSecondary,
-                            )
-                            ProgramBenefitRow(
-                                icon = Icons.Rounded.SwapHoriz,
-                                tint = tokens.cyan,
-                                text = "Switch cleanly back to Stable releases at any time.",
-                                textColor = tokens.textSecondary,
-                            )
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(
-                                    onClick = { viewModel.joinOpenBeta() },
-                                    enabled = !state.isLoading && !isOpenActive,
-                                    colors =
-                                        ButtonDefaults.buttonColors(
-                                            containerColor = tokens.violet,
-                                            contentColor = Color.White,
-                                        ),
-                                    shape = RoundedCornerShape(14.dp),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                                ) {
-                                    Text(
-                                        text = if (isOpenActive) "Enrolled in Open Beta" else "Join Open Beta",
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (overview?.enrollmentStatus != BetaEnrollmentStatus.NOT_ENROLLED &&
-                                    overview != null
-                                ) {
-                                    OutlinedButton(
-                                        onClick = { viewModel.leaveBetaAndSwitchToStable() },
-                                        enabled = !state.isLoading,
-                                        shape = RoundedCornerShape(14.dp),
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                                        modifier = Modifier.heightIn(min = 48.dp),
-                                    ) {
-                                        Text("Leave", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                                    }
-                                }
-                            }
-                        } else {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    "Invite & Capacity Track",
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = tokens.textPrimary,
-                                    modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
-                                )
+                        Button(
+                            onClick = {
                                 when {
-                                    isClosedActive ->
-                                        SemanticBetaBadge(
-                                            label = "VIP ACTIVE",
-                                            color = tokens.emerald,
-                                            icon = Icons.Rounded.VerifiedUser,
-                                        )
-                                    isPending ->
-                                        SemanticBetaBadge(
-                                            label = "PENDING",
-                                            color = tokens.amber,
-                                            icon = Icons.Rounded.Schedule,
-                                        )
-                                    else ->
-                                        SemanticBetaBadge(
-                                            label = "LIMITED SEATS",
-                                            color = tokens.cyan,
-                                            icon = Icons.Rounded.Lock,
-                                        )
-                                }
-                            }
-
-                            val cfg = overview?.config
-                            val activeSeats = cfg?.closedActiveCount ?: 0
-                            val maxSeats = (cfg?.closedCapacity ?: 100).coerceAtLeast(1)
-                            val seatRatio by
-                                animateFloatAsState(
-                                    targetValue = (activeSeats.toFloat() / maxSeats).coerceIn(0f, 1f),
-                                    label = "seatRatio",
-                                )
-
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        "Closed Tester Capacity",
-                                        fontSize = 12.sp,
-                                        color = tokens.textSecondary,
-                                    )
-                                    Text(
-                                        "$activeSeats / $maxSeats seats",
-                                        fontSize = 12.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold,
-                                        color = tokens.textPrimary,
-                                    )
-                                }
-                                LinearProgressIndicator(
-                                    progress = { seatRatio },
-                                    color = tokens.violet,
-                                    trackColor = tokens.softTint,
-                                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
-                                )
-                            }
-
-                            val hasServer = !overview?.serverUrl.isNullOrBlank()
-                            OutlinedTextField(
-                                value = closedInviteCode,
-                                onValueChange = { closedInviteCode = it },
-                                label = { Text("Closed Beta Invite Code") },
-                                placeholder = { Text("e.g., PENGU-BETA-VIP") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                supportingText = {
-                                    Text(
-                                        text =
-                                            if (hasServer) {
-                                                "Validated securely against your HTTPS Beta Server."
-                                            } else {
-                                                "Server-side access control requires configuring your HTTPS Beta Server URL inside My Testing Program."
-                                            },
-                                        color = if (hasServer) tokens.textSecondary else tokens.amber,
-                                        fontSize = 11.sp,
-                                    )
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(
-                                    onClick = { viewModel.requestClosedBeta(closedInviteCode) },
-                                    enabled = !state.isLoading && !isClosedActive,
-                                    colors =
-                                        ButtonDefaults.buttonColors(
-                                            containerColor = tokens.violet,
-                                            contentColor = Color.White,
-                                        ),
-                                    shape = RoundedCornerShape(14.dp),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                                ) {
-                                    Text(
-                                        when {
-                                            isClosedActive -> "Closed Beta Active"
-                                            closedInviteCode.isNotBlank() -> "Join with Invite"
-                                            else -> "Request Access"
-                                        },
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (!hasServer) {
-                                    OutlinedButton(
-                                        onClick = { onNavigateTo(Route.BETA_MY_PROGRAM) },
-                                        shape = RoundedCornerShape(14.dp),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                                        modifier = Modifier.heightIn(min = 48.dp),
-                                    ) {
-                                        Text("Server Setup", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                                    isOpenEnrolled && remoteBeta != null -> {
+                                        viewModel.selectRelease(remoteBeta)
+                                        onNavigateTo(Route.BETA_RELEASE_DETAIL)
                                     }
+                                    openAvailable && !isOpenEnrolled -> viewModel.joinOpenBeta()
+                                    else -> viewModel.refresh()
                                 }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Beta Notes, Experimental Features & Known Bugs
-            val activeBeta = overview?.latestBeta
-            val knownBugs =
-                (activeBeta?.knownBugs.orEmpty() + overview?.config?.knownBugs.orEmpty()).distinct()
-            val experimental =
-                (activeBeta?.experimentalFeatures.orEmpty() +
-                    overview?.config?.experimentalFeatures.orEmpty())
-                    .distinct()
-
-            if (activeBeta != null && hasNewerRemoteBeta) {
-                item {
-                    BetaCardContainer(tokens = tokens) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    "What's New in Beta",
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = tokens.textPrimary,
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                )
-                                SemanticBetaBadge(
-                                    label = "v${activeBeta.versionName}",
-                                    color = tokens.violet,
-                                    icon = Icons.Rounded.NewReleases,
-                                )
-                            }
-                            val blocks =
-                                remember(activeBeta.releaseNotes) {
-                                    parseReleaseMarkdownBlocks(activeBeta.releaseNotes).take(8)
-                                }
-                            ReleaseNoteBlocksColumn(
-                                blocks = blocks,
-                                isDark = LocalDarkTheme.current.isDarkTheme(),
+                            },
+                            enabled = !state.isLoading,
+                            shape = RoundedCornerShape(12.dp),
+                            colors =
+                                ButtonDefaults.buttonColors(
+                                    containerColor = accentIndigo,
+                                    contentColor = Color.White,
+                                ),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text =
+                                    when {
+                                        isOpenEnrolled && remoteBeta != null -> "View Latest Build"
+                                        openAvailable && !isOpenEnrolled -> "Join Open Beta"
+                                        else -> "Check Again"
+                                    },
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
                             )
-                            FilledTonalButton(
-                                onClick = {
-                                    viewModel.selectRelease(activeBeta)
-                                    onNavigateTo(Route.BETA_RELEASE_DETAIL)
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                            ) {
-                                Text(
-                                    "Inspect Checksums & Download Build",
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
                         }
                     }
                 }
             }
 
-            if (experimental.isNotEmpty() || knownBugs.isNotEmpty()) {
-                item {
-                    BetaCardContainer(tokens = tokens) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (experimental.isNotEmpty()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = tokens.violet,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Text(
-                                        "Experimental Features",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp,
-                                        color = tokens.textPrimary,
-                                    )
-                                }
-                                experimental.forEach { feat ->
-                                    ProgramBenefitRow(
-                                        icon = Icons.Rounded.Science,
-                                        tint = tokens.violet,
-                                        text = feat,
-                                        textColor = tokens.textSecondary,
-                                    )
-                                }
-                            }
-                            if (experimental.isNotEmpty() && knownBugs.isNotEmpty()) {
-                                HorizontalDivider(color = tokens.cardBorder)
-                            }
-                            if (knownBugs.isNotEmpty()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Warning,
-                                        contentDescription = null,
-                                        tint = tokens.amber,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Text(
-                                        "Known Issues in Current Beta",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp,
-                                        color = tokens.textPrimary,
-                                    )
-                                }
-                                knownBugs.forEach { bug ->
-                                    ProgramBenefitRow(
-                                        icon = Icons.Rounded.ErrorOutline,
-                                        tint = tokens.amber,
-                                        text = bug,
-                                        textColor = tokens.textSecondary,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Eligibility Card
-            overview?.eligibility?.let { eligibility ->
-                item {
-                    val passedCount = eligibility.checks.count { it.passed }
-                    BetaCardContainer(tokens = tokens) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.VerifiedUser,
-                                        contentDescription = null,
-                                        tint = if (eligibility.isEligible) tokens.emerald else tokens.coral,
-                                    )
-                                    Text(
-                                        text = "Tester Eligibility",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 16.sp,
-                                        color = tokens.textPrimary,
-                                    )
-                                }
-                                SemanticBetaBadge(
-                                    label = "$passedCount/${eligibility.checks.size} READY",
-                                    color = if (eligibility.isEligible) tokens.emerald else tokens.amber,
-                                    icon = Icons.Rounded.CheckCircle,
-                                )
-                            }
-                            eligibility.checks.forEach { chk ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                        Text(
-                                            chk.label,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.sp,
-                                            color = tokens.textPrimary,
-                                        )
-                                        Text(
-                                            chk.detail,
-                                            fontSize = 12.sp,
-                                            color = tokens.textSecondary,
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector =
-                                            if (chk.passed) Icons.Rounded.CheckCircle
-                                            else Icons.Rounded.Warning,
-                                        contentDescription = null,
-                                        tint = if (chk.passed) tokens.emerald else tokens.amber,
-                                        modifier = Modifier.size(19.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Quick Navigation Cards
+            // Card 2: Closed Beta
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BetaNavRowCard(
-                        tokens = tokens,
-                        icon = Icons.Rounded.Security,
-                        iconTint = tokens.violet,
-                        title = "My Testing Program",
-                        subtitle = "Tester Pass, release channel switcher & HTTPS server endpoint",
-                        onClick = { onNavigateTo(Route.BETA_MY_PROGRAM) },
-                    )
-                    BetaNavRowCard(
-                        tokens = tokens,
-                        icon = Icons.Rounded.History,
-                        iconTint = tokens.cyan,
-                        title = "Beta, Stable & Archived History",
-                        subtitle = "Browse all releases with SHA-256 checksum & certificate verification",
-                        onClick = { onNavigateTo(Route.BETA_HISTORY) },
-                    )
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = surfaceCard,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, surfaceBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(
+                                    modifier =
+                                        Modifier.size(34.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(accentCyan.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Lock,
+                                        contentDescription = null,
+                                        tint = accentCyan,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                Text(
+                                    text = "Closed Beta",
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = textPrimary,
+                                )
+                            }
+                            Text(
+                                text =
+                                    when {
+                                        isClosedEnrolled -> "Joined"
+                                        closedAvailable -> "Invite Only"
+                                        else -> "Closed"
+                                    },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isClosedEnrolled) accentEmerald else textSecondary,
+                            )
+                        }
+
+                        Text(
+                            text = "Private test builds for invited testers.",
+                            fontSize = 13.5.sp,
+                            lineHeight = 19.sp,
+                            color = textSecondary,
+                        )
+
+                        OutlinedButton(
+                            onClick = {
+                                when {
+                                    isClosedEnrolled && remoteBeta != null -> {
+                                        viewModel.selectRelease(remoteBeta)
+                                        onNavigateTo(Route.BETA_RELEASE_DETAIL)
+                                    }
+                                    closedAvailable && !isClosedEnrolled -> showInviteDialog = true
+                                    else -> viewModel.refresh()
+                                }
+                            },
+                            enabled = !state.isLoading,
+                            shape = RoundedCornerShape(12.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, surfaceBorder),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text =
+                                    when {
+                                        isClosedEnrolled && remoteBeta != null -> "View Latest Build"
+                                        closedAvailable && !isClosedEnrolled -> "Enter Invite Code"
+                                        else -> "Check Again"
+                                    },
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = textPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Minimal Changelog link row
+            item {
+                Surface(
+                    onClick = { onNavigateTo(Route.CHANGELOG) },
+                    shape = RoundedCornerShape(16.dp),
+                    color = surfaceCard,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, surfaceBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Release Notes & Changelog",
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = textPrimary,
+                        )
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = textSecondary,
+                        )
+                    }
                 }
             }
         }
     }
-}
 
+    if (showInviteDialog) {
+        AlertDialog(
+            onDismissRequest = { showInviteDialog = false },
+            title = { Text("Closed Beta") },
+            text = {
+                OutlinedTextField(
+                    value = closedInviteCode,
+                    onValueChange = { closedInviteCode = it },
+                    label = { Text("Invite code") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showInviteDialog = false
+                        viewModel.requestClosedBeta(closedInviteCode)
+                    },
+                    enabled = closedInviteCode.isNotBlank() && !state.isLoading,
+                ) {
+                    Text("Apply")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showInviteDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MyTestingProgramPage(
@@ -1282,7 +861,7 @@ fun MyTestingProgramPage(
                             color = tokens.textPrimary,
                         )
                         Text(
-                            "Connected to Pengu's official Railway HTTPS server by default. Optionally specify a custom self-hosted HTTPS URL.",
+                            "Uses GitHub Releases by default. Optionally specify a custom HTTPS beta server URL.",
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
                             color = tokens.textSecondary,
@@ -1473,6 +1052,9 @@ fun BetaReleaseDetailsPage(
                     tokens = tokens,
                     highlightedBorder = if (finished != null) tokens.emerald else null,
                 ) {
+                    val installedVer = (state.overview?.installedVersion ?: BuildConfig.VERSION_NAME).toVersion()
+                    val isAlreadyUpToDate = release.versionName.toVersion() <= installedVer
+
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
                             "Verified APK Installer",
@@ -1480,6 +1062,32 @@ fun BetaReleaseDetailsPage(
                             fontSize = 17.sp,
                             color = tokens.textPrimary,
                         )
+                        if (isAlreadyUpToDate) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = tokens.emerald.copy(alpha = 0.14f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = tokens.emerald,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = "You are already on this version (or newer).",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tokens.emerald,
+                                    )
+                                }
+                            }
+                        }
 
                         if (!release.sha256.isNullOrBlank()) {
                             Surface(
@@ -1600,7 +1208,8 @@ fun BetaReleaseDetailsPage(
                             Button(
                                 onClick = { viewModel.downloadAndVerifyRelease(release) },
                                 enabled =
-                                    !release.apkUrl.isNullOrBlank() &&
+                                    !isAlreadyUpToDate &&
+                                        !release.apkUrl.isNullOrBlank() &&
                                         release.isEnabled &&
                                         !isProgress &&
                                         !isVerifying,
@@ -1616,6 +1225,7 @@ fun BetaReleaseDetailsPage(
                                 Text(
                                     text =
                                         when {
+                                            isAlreadyUpToDate -> "Already Up to Date"
                                             !release.isEnabled -> "Release Disabled"
                                             release.apkUrl.isNullOrBlank() -> "No APK Asset"
                                             isProgress -> "Downloading $progressPct%"
@@ -1629,7 +1239,7 @@ fun BetaReleaseDetailsPage(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            if (finished != null) {
+                            if (finished != null && !isAlreadyUpToDate) {
                                 Button(
                                     onClick = confirmInstallApk,
                                     colors =

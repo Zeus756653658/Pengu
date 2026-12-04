@@ -47,9 +47,10 @@ object UpdateUtil {
     private val userAgent = "Pengu-Android/${BuildConfig.VERSION_NAME}"
 
     private val client =
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
+        NetworkDiagnostics.createOkHttpClientBuilder(
+                connectTimeoutSeconds = 15,
+                readTimeoutSeconds = 60,
+            )
             .build()
 
     private val requestForLatestRelease =
@@ -787,4 +788,48 @@ object UpdateUtil {
 
         override fun hashCode(): Int = toNumber().hashCode()
     }
+
+    @Serializable
+    data class GitHubRepoFile(
+        val name: String = "",
+        @SerialName("download_url") val downloadUrl: String? = null,
+    )
+
+    suspend fun fetchGitHubVersionNoteFiles(): Result<List<GitHubRepoFile>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val req =
+                    Request.Builder()
+                        .url("https://api.github.com/repos/$OWNER/$REPO/contents/Version_Release_Notes")
+                        .header("Accept", "application/vnd.github+json")
+                        .header("User-Agent", userAgent)
+                        .build()
+                client.newCall(req).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw IOException("Unable to reach GitHub. Please try again later.")
+                    }
+                    jsonFormat
+                        .decodeFromString<List<GitHubRepoFile>>(response.body.string())
+                        .filter { it.name.endsWith(".md", ignoreCase = true) && !it.downloadUrl.isNullOrBlank() }
+                        .sortedByDescending { it.name.removeSuffix(".md").toVersion() }
+                }
+            }
+        }
+
+    suspend fun fetchGitHubRawMarkdown(url: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val req =
+                    Request.Builder()
+                        .url(requireHttpsUrl(url))
+                        .header("User-Agent", userAgent)
+                        .build()
+                client.newCall(req).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw IOException("Unable to load release notes from GitHub.")
+                    }
+                    response.body.string()
+                }
+            }
+        }
 }

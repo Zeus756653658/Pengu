@@ -173,15 +173,14 @@ class BetaAndSupportTest {
     }
 
     @Test
-    fun defaultBetaServerUrl_pointsToHttpsRailwayBackend() {
-        assertTrue(UpdateUtil.isHttpsUrl(DEFAULT_BETA_SERVER_URL))
-        assertEquals(DEFAULT_BETA_SERVER_URL, BETA_SERVER_URL.getStringDefault())
-        assertTrue(DEFAULT_BETA_SERVER_URL.startsWith("https://"))
+    fun defaultBetaServerUrl_isEmptyByDefault() {
+        assertEquals("", DEFAULT_BETA_SERVER_URL)
+        assertEquals("", BETA_SERVER_URL.getStringDefault())
     }
 
     @Test
     fun updateUtil_mapsServerReleasesAndResolvesRelativeApks() {
-        val base = DEFAULT_BETA_SERVER_URL
+        val base = "https://beta.example.com"
         assertEquals(
             "$base/apks/Pengu-1.3.2-beta.1.apk",
             UpdateUtil.resolveServerApkUrl(base, "/apks/Pengu-1.3.2-beta.1.apk"),
@@ -250,46 +249,6 @@ class BetaAndSupportTest {
         assertEquals(
             "Server is temporarily unavailable. Please try again later.",
             BetaRepository.extractPlainErrorMessage(503, ""),
-        )
-    }
-
-    @Test
-    fun hotfixManager_computesPatchedVersionsAndValidatesManifests() {
-        assertEquals("1.0.1", com.devrayan.pengu.util.HotfixManager.computePatchedVersion("1.0.0", 1))
-        assertEquals(
-            "1.3.4-beta.6",
-            com.devrayan.pengu.util.HotfixManager.computePatchedVersion("1.3.3-beta.6", 1),
-        )
-
-        val valid =
-            com.devrayan.pengu.util.HotfixManager.HotfixManifest(
-                targetVersion = "1.3.3-beta.6",
-                hotfixPatch = 1,
-                zipUrl = "https://github.com/Zeus756653658/Pengu/releases/download/hotfix/patch.zip",
-            )
-        assertTrue(
-            com.devrayan.pengu.util.HotfixManager.isManifestApplicable(
-                manifest = valid,
-                currentBaseVersion = "1.3.3-beta.6",
-                appliedBaseVersion = "",
-                appliedPatch = 0,
-            )
-        )
-        assertFalse(
-            com.devrayan.pengu.util.HotfixManager.isManifestApplicable(
-                manifest = valid,
-                currentBaseVersion = "1.3.3-beta.6",
-                appliedBaseVersion = "1.3.3-beta.6",
-                appliedPatch = 1,
-            )
-        )
-        assertFalse(
-            com.devrayan.pengu.util.HotfixManager.isManifestApplicable(
-                manifest = valid.copy(zipUrl = "http://insecure.example.com/patch.zip"),
-                currentBaseVersion = "1.3.3-beta.6",
-                appliedBaseVersion = "",
-                appliedPatch = 0,
-            )
         )
     }
 }

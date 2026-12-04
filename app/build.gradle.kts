@@ -47,7 +47,7 @@ android {
         applicationId = "com.devrayan.pengu"
         minSdk = 24
         targetSdk = 35
-        versionCode = 103_030_260
+        versionCode = 103_050_280
         check(versionCode == currentVersionCode)
 
         versionName = baseVersionName
@@ -194,9 +194,13 @@ dependencies {
 }
 
 tasks.register<Copy>("syncChangelogAssets") {
-    description = "Bundles release/changelog.md and CHANGELOG.md into APK assets for in-app Changelog Viewer"
-    from(rootProject.file("release/changelog.md")) { rename { "release_changelog.md" } }
+    description = "Bundles release note.md, CHANGELOG.md, and Version_Release_Notes into APK assets for in-app Changelog Viewer"
+    from(rootProject.file("release note.md")) { rename { "release_changelog.md" } }
     from(rootProject.file("CHANGELOG.md")) { rename { "full_changelog.md" } }
+    from(rootProject.file("Version_Release_Notes")) {
+        include("*.md")
+        into("version_notes")
+    }
     into(layout.buildDirectory.dir("generated/penguAssets"))
 }
 

@@ -30,8 +30,8 @@ import com.devrayan.pengu.util.STORAGE_PERMISSION_ASKED
 import kotlinx.coroutines.delay
 
 /**
- * Prompts for Notifications (Android 13+) and Storage access (All Files Access on Android 11+,
- * WRITE_EXTERNAL_STORAGE on Android 10-) on fresh app launch right after the splash overlay clears.
+ * Prompts for Notifications, Photos/Videos & Audio (Android 13+), and Storage access
+ * on fresh app launch right after the splash overlay clears.
  */
 @Composable
 fun StartupPermissionsRequester(showSplash: Boolean) {
@@ -66,8 +66,8 @@ fun StartupPermissionsRequester(showSplash: Boolean) {
         }
     }
 
-    val notificationLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+    val mediaAndNotificationLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
             NOTIFICATION_PERMISSION_ASKED.updateBoolean(true)
             triggerStoragePermissionIfNeeded()
         }
@@ -77,20 +77,23 @@ fun StartupPermissionsRequester(showSplash: Boolean) {
         checkedThisSession = true
         delay(350)
 
-        val needNotificationPrompt =
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                !NOTIFICATION_PERMISSION_ASKED.getBoolean() &&
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS,
-                ) != PackageManager.PERMISSION_GRANTED
-
-        if (needNotificationPrompt) {
-            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                NOTIFICATION_PERMISSION_ASKED.updateBoolean(true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val permissionsToRequest = buildList {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+                add(Manifest.permission.READ_MEDIA_IMAGES)
+                add(Manifest.permission.READ_MEDIA_VIDEO)
+                add(Manifest.permission.READ_MEDIA_AUDIO)
+            }.filter { perm ->
+                ContextCompat.checkSelfPermission(context, perm) != PackageManager.PERMISSION_GRANTED
             }
+
+            if (permissionsToRequest.isNotEmpty() && !NOTIFICATION_PERMISSION_ASKED.getBoolean()) {
+                mediaAndNotificationLauncher.launch(permissionsToRequest.toTypedArray())
+            } else {
+                NOTIFICATION_PERMISSION_ASKED.updateBoolean(true)
+                triggerStoragePermissionIfNeeded()
+            }
+        } else {
             triggerStoragePermissionIfNeeded()
         }
     }

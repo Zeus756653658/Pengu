@@ -117,6 +117,7 @@ const val YT_DLP_UPDATE_INTERVAL = "yt-dlp_update_interval"
 
 const val CLEAN_FILENAMES = "clean_filenames"
 const val PENGU_BADGE_STYLE = "pengu_badge_style"
+const val PENGU_GLASS_STYLE = "pengu_glass_style" // 0 = Liquid Glass, 1 = Frosted Glass
 const val STATS_TOOL_OPS = "stats_tool_ops"
 
 const val PENGU_PLAYER_STYLE = "pengu_player_style"
@@ -132,19 +133,11 @@ const val BETA_ENROLLMENT_STATUS = "beta_enrollment_status"
 const val BETA_TESTER_ID = "beta_tester_id"
 const val BETA_INVITE_CODE = "beta_invite_code"
 const val BETA_SERVER_URL = "beta_server_url"
-const val DEFAULT_BETA_SERVER_URL = "https://pengu-beta-backend-production.up.railway.app"
+const val DEFAULT_BETA_SERVER_URL = ""
 const val LAST_NOTIFIED_UPDATE_VERSION = "last_notified_update_version"
 const val NOTIFICATION_PERMISSION_ASKED = "notification_permission_asked"
 const val STORAGE_PERMISSION_ASKED = "storage_permission_asked"
 const val BUG_REPORT_RECORDS = "bug_report_records"
-
-const val HOTFIX_MANIFEST_URL = "hotfix_manifest_url"
-const val DEFAULT_HOTFIX_MANIFEST_URL =
-    "https://raw.githubusercontent.com/Zeus756653658/Pengu/main/hotfix.json"
-const val HOTFIX_BASE_VERSION = "hotfix_base_version"
-const val HOTFIX_APPLIED_PATCH = "hotfix_applied_patch"
-const val HOTFIX_DISPLAY_VERSION = "hotfix_display_version"
-const val HOTFIX_AUTO_CHECK = "hotfix_auto_check"
 
 private const val INTERVAL_DAY = 86_400_000L
 private const val INTERVAL_WEEK = 86_400_000L * 7
@@ -240,7 +233,6 @@ private val StringPreferenceDefaults =
         BETA_ENROLLMENT_TYPE to "none",
         BETA_ENROLLMENT_STATUS to "not_enrolled",
         BETA_SERVER_URL to DEFAULT_BETA_SERVER_URL,
-        HOTFIX_MANIFEST_URL to DEFAULT_HOTFIX_MANIFEST_URL,
     )
 
 private val BooleanPreferenceDefaults =
@@ -258,7 +250,6 @@ private val BooleanPreferenceDefaults =
         RATE_STARRED_OR_DISMISSED to false,
         NOTIFICATION_PERMISSION_ASKED to false,
         STORAGE_PERMISSION_ASKED to false,
-        HOTFIX_AUTO_CHECK to true,
     )
 
 private val IntPreferenceDefaults =
@@ -276,6 +267,7 @@ private val IntPreferenceDefaults =
         PENGU_SLIDER_STYLE to 0,
         PENGU_EQ_PRESET to 0,
         PENGU_BASS_STRENGTH to 0,
+        PENGU_GLASS_STYLE to 0,
         UPDATE_CHANNEL to
             if (
                 BuildConfig.VERSION_NAME.let {

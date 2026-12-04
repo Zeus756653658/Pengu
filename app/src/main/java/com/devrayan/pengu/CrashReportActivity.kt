@@ -101,50 +101,18 @@ class CrashReportActivity : ComponentActivity() {
                         isErrorBanner = isErrorBanner,
                         reportSentId = reportSentId,
                         onSendReport = { consented ->
-                            if (!consented || isSending || reportSentId != null) return@CrashReportPage
-                            isSending = true
-                            statusBanner = null
+                            if (!consented) return@CrashReportPage
+                            clipboardManager.setText(AnnotatedString(redactedCrashLog))
                             isErrorBanner = false
-                            scope.launch {
-                                val firstLine =
-                                    redactedCrashLog
-                                        .lineSequence()
-                                        .firstOrNull {
-                                            it.contains("Exception") || it.contains("Error")
-                                        }
-                                        ?.take(95)
-                                        ?: "Unexpected Crash"
-                                val result =
-                                    repository.submitBugReport(
-                                        title = "Crash: $firstLine",
-                                        category = BugCategory.APPLICATION_CRASH,
-                                        description =
-                                            "User-consented crash report submitted after uncaught application exception.",
-                                        stepsToReproduce = "Occurred during normal app usage.",
-                                        expectedBehavior = "Application continues running smoothly.",
-                                        actualBehavior = firstLine,
-                                        includeDiagnostics = true,
-                                        rawCrashTrace = redactedCrashLog,
-                                    )
-                                isSending = false
-                                result.fold(
-                                    onSuccess = { saved ->
-                                        reportSentId = saved.remoteId
-                                        isErrorBanner = false
-                                        statusBanner =
-                                            "Crash report sent (${saved.remoteId}). You can inspect live status in Settings -> Troubleshooting -> My Bug Reports."
-                                    },
-                                    onFailure = { err ->
-                                        isErrorBanner = true
-                                        val msg =
-                                            (err as? BugReportApiException)?.userFriendlyMessage
-                                                ?: err.message
-                                                ?: "Network unavailable"
-                                        statusBanner =
-                                            "Saved locally for retry: $msg"
-                                    },
+                            statusBanner = "Crash log copied! Opening GitHub Issues..."
+                            val issueIntent =
+                                android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(
+                                        "https://github.com/Zeus756653658/Pengu/issues/new?template=bug_report.yml"
+                                    ),
                                 )
-                            }
+                            runCatching { startActivity(issueIntent) }
                         },
                         onCopyCrashLog = {
                             clipboardManager.setText(AnnotatedString(redactedCrashLog))
@@ -224,9 +192,7 @@ fun CrashReportPage(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text =
-                                    if (reportSentId != null) "Sent ($reportSentId)"
-                                    else "Send Bug Report",
+                                text = "Report on GitHub Issues",
                                 fontWeight = FontWeight.Bold,
                             )
                         }

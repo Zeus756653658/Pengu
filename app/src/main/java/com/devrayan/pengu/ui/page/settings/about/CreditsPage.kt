@@ -38,7 +38,7 @@ private const val APACHE_V2 = "Apache License, Version 2.0"
 private const val UNLICENSE = "The Unlicense"
 private const val BSD = "BSD 3-Clause License"
 
-private const val youtubedlAndroidUrl = "https://github.com/yausername/youtubedl-android"
+private const val youtubedlAndroidUrl = "https://github.com/junkfood02/youtubedl-android"
 private const val ytdlpUrl = "https://github.com/yt-dlp/yt-dlp"
 private const val readYou = "https://github.com/Ashinch/ReadYou"
 private const val dvd = "https://github.com/yausername/dvd"
@@ -47,9 +47,14 @@ private const val materialIcon = "https://fonts.google.com/icons"
 private const val materialColor = "https://github.com/material-foundation/material-color-utilities"
 private const val monet = "https://github.com/Kyant0/Monet"
 private const val jetpack = "https://github.com/androidx/androidx"
+private const val roomUrl = "https://developer.android.com/jetpack/androidx/releases/room"
 private const val coil = "https://github.com/coil-kt/coil"
 private const val mmkv = "https://github.com/Tencent/MMKV"
 private const val kotlin = "https://kotlinlang.org/"
+private const val kotlinxCoroutines = "https://github.com/Kotlin/kotlinx.coroutines"
+private const val kotlinxSerialization = "https://github.com/Kotlin/kotlinx.serialization"
+private const val kotlinxDatetime = "https://github.com/Kotlin/kotlinx-datetime"
+private const val koin = "https://github.com/InsertKoinIO/koin"
 private const val okhttp = "https://github.com/square/okhttp"
 private const val accompanist = "https://github.com/google/accompanist"
 private const val aria2 = "https://github.com/aria2/aria2"
@@ -77,7 +82,12 @@ fun CreditsPage(onNavigateBack: () -> Unit) {
             Credit("Termux", GPL_V3, termux),
             Credit("FFmpeg", GPL_V2, FFmpeg),
             Credit("Android Jetpack", APACHE_V2, jetpack),
+            Credit("AndroidX Room", APACHE_V2, roomUrl),
             Credit("Kotlin", APACHE_V2, kotlin),
+            Credit("Kotlinx Coroutines", APACHE_V2, kotlinxCoroutines),
+            Credit("Kotlinx Serialization", APACHE_V2, kotlinxSerialization),
+            Credit("Kotlinx Datetime", APACHE_V2, kotlinxDatetime),
+            Credit("Koin", APACHE_V2, koin),
             Credit("dvd", GPL_V3, dvd),
             Credit("Accompanist", APACHE_V2, accompanist),
             Credit("Material Design 3", APACHE_V2, material3),

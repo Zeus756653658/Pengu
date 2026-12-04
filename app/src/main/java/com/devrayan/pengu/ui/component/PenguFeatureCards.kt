@@ -92,6 +92,7 @@ fun PenguThemePresetsCard() {
     val isDark = LocalDarkTheme.current.isDarkTheme()
     val appSettings by PreferenceUtil.AppSettingsStateFlow.collectAsStateWithLifecycle()
     var badgeStyle by remember { mutableIntStateOf(PENGU_BADGE_STYLE.getInt()) }
+    var glassStyle by remember { mutableIntStateOf(com.devrayan.pengu.util.PENGU_GLASS_STYLE.getInt()) }
 
     val presets =
         remember {
@@ -140,11 +141,12 @@ fun PenguThemePresetsCard() {
                                 )
                                 .clickable {
                                     view.slightHapticFeedback()
+                                    val targetStyle =
+                                        if (appSettings.paletteStyleIndex == com.devrayan.pengu.util.STYLE_MONOCHROME)
+                                            com.devrayan.pengu.util.STYLE_TONAL_SPOT
+                                        else appSettings.paletteStyleIndex
                                     PreferenceUtil.switchDynamicColor(false)
-                                    PreferenceUtil.modifyThemeSeedColor(
-                                        argb,
-                                        appSettings.paletteStyleIndex,
-                                    )
+                                    PreferenceUtil.modifyThemeSeedColor(argb, targetStyle)
                                 },
                     ) {
                         Row(
@@ -204,6 +206,46 @@ fun PenguThemePresetsCard() {
                     }
                 }
             }
+
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "Glass Style",
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf("Liquid Glass", "Frosted Glass").forEachIndexed { idx, label ->
+                    val active = glassStyle == idx
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color =
+                            if (active) MaterialTheme.colorScheme.primary
+                            else if (isDark) Color(0xFF282830) else Color.White,
+                        modifier =
+                            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable {
+                                view.slightHapticFeedback()
+                                glassStyle = idx
+                                com.devrayan.pengu.util.PENGU_GLASS_STYLE.updateInt(idx)
+                            },
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color =
+                                if (active) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -223,6 +265,7 @@ fun PenguMiniPlayerBar(
 ) {
     val info = state.mediaInfo ?: return
     val view = LocalView.current
+    val miniInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     var dragAccum by remember { mutableFloatStateOf(0f) }
     val artBitmap =
         remember(state.embeddedArtBytes) {
@@ -238,11 +281,11 @@ fun PenguMiniPlayerBar(
         modifier =
             modifier
                 .fillMaxWidth()
-                .shadow(14.dp, RoundedCornerShape(28.dp))
-                .border(
-                    0.8.dp,
-                    if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f),
-                    RoundedCornerShape(28.dp),
+                .liquidGlass(
+                    shape = RoundedCornerShape(28.dp),
+                    elevation = 16.dp,
+                    interactive = true,
+                    interactionSource = miniInteraction,
                 )
                 .pointerInput(info.id) {
                     detectHorizontalDragGestures(
@@ -260,14 +303,13 @@ fun PenguMiniPlayerBar(
                         },
                     )
                 }
-                .clickable { onOpenPlayer(info.id) },
+                .clickable(
+                    interactionSource = miniInteraction,
+                    indication = null,
+                    onClick = { onOpenPlayer(info.id) },
+                ),
         shape = RoundedCornerShape(28.dp),
-        colors =
-            CardDefaults.cardColors(
-                containerColor =
-                    if (isDark) Color(0xFF1A1A22).copy(alpha = 0.94f)
-                    else Color(0xFFFFFFFF).copy(alpha = 0.95f)
-            ),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(

@@ -176,40 +176,19 @@ fun PenguTheme(
         }
     }
 
-    val isDynamic = LocalDynamicColorSwitch.current
     val colorScheme =
-        if (isDynamic) {
-            dynamicColorScheme(!darkTheme).run {
-                if (isHighContrastModeEnabled && darkTheme)
-                    copy(
-                        surface = Color.Black,
-                        background = Color.Black,
-                        surfaceContainerLowest = Color.Black,
-                        surfaceContainerLow = surfaceContainerLowest,
-                        surfaceContainer = surfaceContainerLow,
-                        surfaceContainerHigh = surfaceContainerLow,
-                        surfaceContainerHighest = surfaceContainer,
-                    )
-                else this
-            }
-        } else {
-            if (darkTheme) {
-                AppleDarkColorScheme.run {
-                    if (isHighContrastModeEnabled)
-                        copy(
-                            surface = Color.Black,
-                            background = Color.Black,
-                            surfaceContainerLowest = Color.Black,
-                            surfaceContainerLow = Color.Black,
-                            surfaceContainer = Color(0xFF121214),
-                            surfaceContainerHigh = Color(0xFF1C1C1E),
-                            surfaceContainerHighest = Color(0xFF2C2C2E),
-                        )
-                    else this
-                }
-            } else {
-                AppleLightColorScheme
-            }
+        dynamicColorScheme(!darkTheme).run {
+            if (isHighContrastModeEnabled && darkTheme)
+                copy(
+                    surface = Color.Black,
+                    background = Color.Black,
+                    surfaceContainerLowest = Color.Black,
+                    surfaceContainerLow = surfaceContainerLowest,
+                    surfaceContainer = surfaceContainerLow,
+                    surfaceContainerHigh = surfaceContainerLow,
+                    surfaceContainerHighest = surfaceContainer,
+                )
+            else this
         }
 
     val textStyle =
@@ -218,12 +197,7 @@ fun PenguTheme(
             textDirection = TextDirection.Content,
         )
 
-    val fixedColorRoles =
-        if (isDynamic) {
-            FixedColorRoles.fromTonalPalettes(LocalTonalPalettes.current)
-        } else {
-            if (darkTheme) AppleDarkFixedColorRoles else AppleLightFixedColorRoles
-        }
+    val fixedColorRoles = FixedColorRoles.fromTonalPalettes(LocalTonalPalettes.current)
 
     CompositionLocalProvider(
         LocalFixedColorRoles provides fixedColorRoles,

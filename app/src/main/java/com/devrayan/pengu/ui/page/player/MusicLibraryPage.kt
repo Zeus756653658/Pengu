@@ -1,9 +1,20 @@
 package com.devrayan.pengu.ui.page.player
 
+import android.Manifest
+import android.content.ContentUris
+import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,10 +33,12 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Pause
@@ -47,8 +60,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,13 +76,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.devrayan.pengu.database.objects.DownloadedVideoInfo
 import com.devrayan.pengu.ui.common.HapticFeedback.slightHapticFeedback
 import com.devrayan.pengu.ui.common.LocalDarkTheme
 import com.devrayan.pengu.util.AUDIO_REGEX
@@ -72,10 +98,83 @@ import com.devrayan.pengu.util.PenguAudioManager
 import com.devrayan.pengu.util.RingtoneToolsUtil
 import com.devrayan.pengu.util.toFileSizeText
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private fun requiredAudioPermission(): String =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+private fun hasAudioPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, requiredAudioPermission()) ==
+        PackageManager.PERMISSION_GRANTED
+
+private fun queryDeviceAudioTracks(context: Context): List<DownloadedVideoInfo> {
+    if (!hasAudioPermission(context)) return emptyList()
+    val result = mutableListOf<DownloadedVideoInfo>()
+    val projection =
+        arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.DATA,
+            MediaStore.Audio.Media.ALBUM_ID,
+            MediaStore.Audio.Media.DURATION,
+        )
+    val sortOrder = "${MediaStore.Audio.Media.DATE_ADDED} DESC"
+    runCatching {
+        context.contentResolver
+            .query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection, null, null, sortOrder)
+            ?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+                val dataCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
+                val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+                val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+
+                while (cursor.moveToNext()) {
+                    val mediaId = cursor.getLong(idCol)
+                    val path = cursor.getString(dataCol).orEmpty()
+                    val duration = cursor.getLong(durCol)
+                    if (path.isBlank() || duration < 1_000L) continue
+                    val file = File(path)
+                    if (!file.exists() || !path.lowercase().contains(Regex(AUDIO_REGEX))) continue
+
+                    val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension
+                    val rawArtist = cursor.getString(artistCol).orEmpty()
+                    val artist = if (rawArtist == "<unknown>" || rawArtist.isBlank()) "Device Audio" else rawArtist
+                    val albumId = cursor.getLong(albumCol)
+                    val artUri =
+                        if (albumId > 0L) {
+                            ContentUris.withAppendedId(
+                                Uri.parse("content://media/external/audio/albumart"),
+                                albumId,
+                            ).toString()
+                        } else ""
+
+                    result +=
+                        DownloadedVideoInfo(
+                            id = -((mediaId % Int.MAX_VALUE).toInt().coerceAtLeast(1)),
+                            videoTitle = title,
+                            videoAuthor = artist,
+                            videoUrl = "",
+                            thumbnailUrl = artUri,
+                            videoPath = path,
+                            extractor = "Device",
+                        )
+                }
+            }
+    }
+    return result
+}
 
 /**
  * Top-level Music Player hub accessible directly from the main bottom pill bar between
- * Downloads and Settings.
+ * Downloads and Settings. Displays both Pengu-downloaded tracks and device storage MP3/audio files.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,17 +184,70 @@ fun MusicLibraryPage(
     onNavigateToDownloads: () -> Unit,
 ) {
     val isDark = LocalDarkTheme.current.isDarkTheme()
+    val context = LocalContext.current
     val view = LocalView.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    var audioPermGranted by remember { mutableStateOf(hasAudioPermission(context)) }
+    var selectedFilter by rememberSaveable { mutableIntStateOf(0) } // 0 = All, 1 = Downloaded, 2 = On Device
+
+    val permissionLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            audioPermGranted = granted || hasAudioPermission(context)
+        }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                audioPermGranted = hasAudioPermission(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val history by DatabaseUtil.getDownloadHistoryFlow().collectAsStateWithLifecycle(emptyList())
-    val audioTracks =
+    val downloadedTracks =
         remember(history) {
             history.reversed().filter { item ->
                 val f = File(item.videoPath)
                 f.exists() && item.videoPath.lowercase().contains(Regex(AUDIO_REGEX))
             }
         }
+
+    val deviceTracks by
+        produceState(initialValue = emptyList<DownloadedVideoInfo>(), key1 = audioPermGranted) {
+            value =
+                if (audioPermGranted) {
+                    withContext(Dispatchers.IO) { queryDeviceAudioTracks(context) }
+                } else emptyList()
+        }
+
+    val uniqueDeviceTracks =
+        remember(downloadedTracks, deviceTracks) {
+            val downloadedPaths = downloadedTracks.map { File(it.videoPath).absolutePath }.toHashSet()
+            deviceTracks.filter { File(it.videoPath).absolutePath !in downloadedPaths }
+        }
+
+    val allAudioTracks =
+        remember(downloadedTracks, uniqueDeviceTracks) {
+            downloadedTracks + uniqueDeviceTracks
+        }
+
+    val displayedTracks =
+        remember(selectedFilter, allAudioTracks, downloadedTracks, uniqueDeviceTracks) {
+            when (selectedFilter) {
+                1 -> downloadedTracks
+                2 -> uniqueDeviceTracks
+                else -> allAudioTracks
+            }
+        }
+
+    LaunchedEffect(allAudioTracks) {
+        PenguAudioManager.updateLibraryTracks(allAudioTracks)
+    }
+
     val playback by PenguAudioManager.state.collectAsStateWithLifecycle()
 
     Scaffold(
@@ -169,10 +321,13 @@ fun MusicLibraryPage(
                                 )
                             )
                             .clickable {
-                                val targetId = activeInfo?.id ?: audioTracks.firstOrNull()?.id
-                                if (targetId != null) {
+                                val target = activeInfo ?: allAudioTracks.firstOrNull()
+                                if (target != null) {
                                     view.slightHapticFeedback()
-                                    onOpenPlayer(targetId)
+                                    if (activeInfo == null) {
+                                        PenguAudioManager.loadAndPlay(target, preserveQueue = false)
+                                    }
+                                    onOpenPlayer(target.id)
                                 }
                             }
                             .padding(18.dp)
@@ -313,9 +468,9 @@ fun MusicLibraryPage(
                             )
                             Text(
                                 text =
-                                    if (audioTracks.isEmpty())
-                                        "Download any MP3 or audio track to listen with Lyrics, Equalizer & Live Controls."
-                                    else "${audioTracks.size} tracks ready • Apple Blur & Material Expressive UI",
+                                    if (allAudioTracks.isEmpty())
+                                        "Download MP3s or allow Music Access to play songs stored on your device."
+                                    else "${allAudioTracks.size} tracks ready • Equalizer & Live Controls",
                                 fontSize = 13.sp,
                                 color = Color.White.copy(alpha = 0.88f),
                             )
@@ -324,8 +479,68 @@ fun MusicLibraryPage(
                 }
             }
 
-            // Quick Actions Row
-            if (audioTracks.isNotEmpty()) {
+            // Device Storage Audio Permission Card (when not yet granted)
+            if (!audioPermGranted) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (isDark) Color(0xFF181822) else Color(0xFFF3F4F8),
+                        border = BorderStroke(1.dp, Color(0xFF6366F1).copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier.size(40.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF6366F1).copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.FolderOpen,
+                                    contentDescription = null,
+                                    tint = Color(0xFF6366F1),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Play Device MP3 & Songs",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "Allow Music & Audio access to play songs from your phone storage.",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    view.slightHapticFeedback()
+                                    permissionLauncher.launch(requiredAudioPermission())
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                colors =
+                                    ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFF6366F1),
+                                        contentColor = Color.White,
+                                    ),
+                            ) {
+                                Text("Allow", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Quick Actions Row (fixed equal height & single-line text — never wraps onto 2 lines)
+            if (displayedTracks.isNotEmpty()) {
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -334,15 +549,16 @@ fun MusicLibraryPage(
                         Button(
                             onClick = {
                                 view.slightHapticFeedback()
-                                val first = audioTracks.first()
+                                val first = displayedTracks.first()
                                 if (!PenguAudioManager.state.value.shuffleEnabled) {
                                     PenguAudioManager.toggleShuffle()
                                 }
                                 PenguAudioManager.loadAndPlay(first, preserveQueue = false)
                                 onOpenPlayer(first.id)
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).height(48.dp),
                             shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                             colors =
                                 ButtonDefaults.buttonColors(
                                     containerColor = Color(0xFF6366F1),
@@ -351,28 +567,85 @@ fun MusicLibraryPage(
                         ) {
                             Icon(Icons.Rounded.Shuffle, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Shuffle All", fontWeight = FontWeight.Bold)
+                            Text(
+                                "Shuffle All",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
 
                         OutlinedButton(
                             onClick = {
                                 view.slightHapticFeedback()
                                 onOpenRingtoneMaker(
-                                    playback.mediaInfo?.videoPath ?: audioTracks.first().videoPath
+                                    playback.mediaInfo?.videoPath ?: displayedTracks.first().videoPath
                                 )
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).height(48.dp),
                             shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         ) {
                             Icon(Icons.Rounded.NotificationsActive, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Ringtone Maker", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Ringtone Maker",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
             }
 
-            if (audioTracks.isEmpty()) {
+            // Library Source Filter Pills (All | Downloaded | On Device)
+            if (allAudioTracks.isNotEmpty() && audioPermGranted) {
+                item {
+                    val filters =
+                        listOf(
+                            0 to "All (${allAudioTracks.size})",
+                            1 to "Downloaded (${downloadedTracks.size})",
+                            2 to "On Device (${uniqueDeviceTracks.size})",
+                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        filters.forEach { (idx, label) ->
+                            val selected = selectedFilter == idx
+                            Surface(
+                                onClick = {
+                                    view.slightHapticFeedback()
+                                    selectedFilter = idx
+                                },
+                                shape = CircleShape,
+                                color =
+                                    if (selected) Color(0xFF6366F1)
+                                    else if (isDark) Color(0xFF181822) else Color(0xFFF1F5F9),
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color =
+                                        if (selected) Color.White
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (displayedTracks.isEmpty()) {
                 item {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
@@ -391,13 +664,13 @@ fun MusicLibraryPage(
                                 modifier = Modifier.size(44.dp),
                             )
                             Text(
-                                text = "No audio tracks downloaded yet",
+                                text = "No audio tracks found",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "Use MP3 Downloader on Home or check your Downloads library.",
+                                text = "Download an MP3 or allow Music access to play songs from device storage.",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -417,8 +690,9 @@ fun MusicLibraryPage(
                     }
                 }
             } else {
-                items(audioTracks, key = { it.id }) { track ->
-                    val isCurrent = playback.mediaInfo?.id == track.id
+                items(displayedTracks, key = { "${it.id}_${it.videoPath}" }) { track ->
+                    val isCurrent =
+                        playback.mediaInfo?.videoPath == track.videoPath && playback.mediaInfo != null
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color =
@@ -431,6 +705,7 @@ fun MusicLibraryPage(
                         modifier =
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable {
                                 view.slightHapticFeedback()
+                                PenguAudioManager.loadAndPlay(track, preserveQueue = false)
                                 onOpenPlayer(track.id)
                             },
                     ) {

@@ -17,7 +17,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Periodically checks Railway Beta Backend & GitHub Releases in the background and fires
+ * Periodically checks GitHub Releases & optional custom Beta Backend in the background and fires
  * a system App Notification whenever a newer Pengu version is pushed.
  */
 @SuppressLint("SpecifyJobSchedulerIdRange")

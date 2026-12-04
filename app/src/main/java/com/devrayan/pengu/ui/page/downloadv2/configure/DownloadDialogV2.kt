@@ -290,6 +290,12 @@ private fun ErrorPage(modifier: Modifier = Modifier, state: Error, onActionPost:
                 }
             }
         }
+    val classified =
+        remember(state.throwable) {
+            com.devrayan.pengu.util.NetworkDiagnostics.classifyError(state.throwable)
+        }
+    val showDebugDetails =
+        remember { com.devrayan.pengu.util.NetworkDiagnostics.isDebugLoggingEnabled() }
     Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(
             imageVector = Icons.Outlined.ErrorOutline,
@@ -302,16 +308,24 @@ private fun ErrorPage(modifier: Modifier = Modifier, state: Error, onActionPost:
             modifier = Modifier.padding(top = 12.dp),
         )
         Text(
-            text = state.throwable.message.toString(),
-            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            text = classified.userMessage,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier =
-                Modifier.padding(vertical = 16.dp, horizontal = 20.dp)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-            maxLines = 20,
-            overflow = TextOverflow.Clip,
+            modifier = Modifier.padding(top = 12.dp, bottom = 12.dp, start = 20.dp, end = 20.dp),
         )
+        if (showDebugDetails && classified.diagnosticSummary.isNotBlank()) {
+            Text(
+                text = classified.diagnosticSummary,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                modifier =
+                    Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                maxLines = 8,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
 
         Row(modifier = Modifier) {
             FilledTonalButton(onClick = { onActionPost(state.action) }) { Text("Retry") }
@@ -321,7 +335,8 @@ private fun ErrorPage(modifier: Modifier = Modifier, state: Error, onActionPost:
                     view.longPressHapticFeedback()
                     clipboardManager.setText(
                         AnnotatedString(
-                            App.getVersionReport() + "\nURL: ${url}\n${state.throwable.message}"
+                            App.getVersionReport() +
+                                "\nURL: ${url}\nCategory: ${classified.category}\n${classified.diagnosticSummary}"
                         )
                     )
                     ToastUtil.makeToast(R.string.error_copied)

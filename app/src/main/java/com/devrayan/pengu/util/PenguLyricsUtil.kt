@@ -51,9 +51,10 @@ object PenguLyricsUtil {
     }
 
     private val httpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
+        NetworkDiagnostics.createOkHttpClientBuilder(
+                connectTimeoutSeconds = 6,
+                readTimeoutSeconds = 8,
+            )
             .build()
     }
 

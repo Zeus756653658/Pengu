@@ -88,40 +88,40 @@ object DownloadUtil {
         playlistURL: String,
         downloadPreferences: DownloadPreferences = DownloadPreferences.createFromPreferences(),
     ): Result<YoutubeDLInfo> =
-        YoutubeDL.runCatching {
-            ToastUtil.makeToastSuspend(context.getString(R.string.fetching_playlist_info))
-            val request = YoutubeDLRequest(playlistURL)
-            with(request) {
-                //            addOption("--compat-options", "no-youtube-unavailable-videos")
-                addOption("--flat-playlist")
-                addOption("--dump-single-json")
-                addOption("-o", BASENAME)
-                addOption("-R", "1")
-                addOption("--socket-timeout", "5")
-                downloadPreferences.run {
-                    if (extractAudio) {
-                        addOption("-x")
-                    }
-                    applyFormatSorter(this, toFormatSorter())
-                    if (proxy) {
-                        enableProxy(proxyUrl)
-                    }
-                    if (forceIpv4) {
-                        addOption("-4")
-                    }
-                    if (cookies) {
-                        enableCookies(userAgentString)
-                    }
-                    if (restrictFilenames) {
-                        addOption("--restrict-filenames")
+        NetworkDiagnostics.executeWithNetworkRetry(
+            context = context,
+            targetUrl = playlistURL,
+            initialForceIpv4 = downloadPreferences.forceIpv4,
+        ) { forceIpv4Fallback ->
+            YoutubeDL.runCatching {
+                ToastUtil.makeToastSuspend(context.getString(R.string.fetching_playlist_info))
+                val request = YoutubeDLRequest(playlistURL)
+                with(request) {
+                    addOption("--flat-playlist")
+                    addOption("--dump-single-json")
+                    addOption("-o", BASENAME)
+                    addOption("-R", "3")
+                    addOption("--socket-timeout", "15")
+                    downloadPreferences.run {
+                        if (extractAudio) {
+                            addOption("-x")
+                        }
+                        applyFormatSorter(this, toFormatSorter())
+                        applyNetworkOptions(this, forceIpv4Fallback)
+                        if (cookies) {
+                            enableCookies(userAgentString)
+                        }
+                        if (restrictFilenames) {
+                            addOption("--restrict-filenames")
+                        }
                     }
                 }
-            }
-            execute(request, playlistURL).out.run {
-                val playlistInfo = jsonFormat.decodeFromString<PlaylistResult>(this)
-                if (playlistInfo.type != "playlist") {
-                    jsonFormat.decodeFromString<VideoInfo>(this)
-                } else playlistInfo
+                execute(request, playlistURL).out.run {
+                    val playlistInfo = jsonFormat.decodeFromString<PlaylistResult>(this)
+                    if (playlistInfo.type != "playlist") {
+                        jsonFormat.decodeFromString<VideoInfo>(this)
+                    } else playlistInfo
+                }
             }
         }
 
@@ -142,49 +142,46 @@ object DownloadUtil {
         playlistIndex: Int? = null,
         taskKey: String? = null,
         preferences: DownloadPreferences = DownloadPreferences.createFromPreferences(),
-    ): Result<VideoInfo> {
-        with(preferences) {
-            val request =
-                YoutubeDLRequest(url).apply {
-                    addOption("-o", BASENAME)
-                    if (restrictFilenames) {
-                        addOption("--restrict-filenames")
-                    }
-                    if (extractAudio) {
-                        addOption("-x")
-                    }
-                    applyFormatSorter(this@with, toFormatSorter())
-                    if (cookies) {
-                        enableCookies(userAgentString)
-                    }
-                    if (proxy) {
-                        enableProxy(proxyUrl)
-                    }
-                    if (forceIpv4) {
-                        addOption("-4")
-                    }
-                    /*            if (debug) {
-                        addOption("-v")
-                    }*/
-                    if (autoSubtitle) {
-                        addOption("--write-auto-subs")
-                        if (!autoTranslatedSubtitles) {
-                            addOption("--extractor-args", "youtube:skip=translated_subs")
+    ): Result<VideoInfo> =
+        NetworkDiagnostics.executeWithNetworkRetry(
+            context = context,
+            targetUrl = url,
+            initialForceIpv4 = preferences.forceIpv4,
+        ) { forceIpv4Fallback ->
+            with(preferences) {
+                val request =
+                    YoutubeDLRequest(url).apply {
+                        addOption("-o", BASENAME)
+                        if (restrictFilenames) {
+                            addOption("--restrict-filenames")
                         }
+                        if (extractAudio) {
+                            addOption("-x")
+                        }
+                        applyFormatSorter(this@with, toFormatSorter())
+                        if (cookies) {
+                            enableCookies(userAgentString)
+                        }
+                        applyNetworkOptions(this@with, forceIpv4Fallback)
+                        if (autoSubtitle) {
+                            addOption("--write-auto-subs")
+                            if (!autoTranslatedSubtitles) {
+                                addOption("--extractor-args", "youtube:skip=translated_subs")
+                            }
+                        }
+                        if (playlistIndex != null) {
+                            addOption("--playlist-items", playlistIndex)
+                            addOption("--dump-json")
+                        } else {
+                            addOption("--dump-single-json")
+                        }
+                        addOption("-R", "3")
+                        addOption("--no-playlist")
+                        addOption("--socket-timeout", "15")
                     }
-                    if (playlistIndex != null) {
-                        addOption("--playlist-items", playlistIndex)
-                        addOption("--dump-json")
-                    } else {
-                        addOption("--dump-single-json")
-                    }
-                    addOption("-R", "1")
-                    addOption("--no-playlist")
-                    addOption("--socket-timeout", "5")
-                }
-            return getVideoInfo(request, taskKey)
+                getVideoInfo(request, taskKey)
+            }
         }
-    }
 
     @Serializable
     data class DownloadPreferences(
@@ -367,6 +364,21 @@ object DownloadUtil {
 
     private fun YoutubeDLRequest.enableProxy(proxyUrl: String): YoutubeDLRequest =
         this.addOption("--proxy", proxyUrl)
+
+    private fun YoutubeDLRequest.applyNetworkOptions(
+        preferences: DownloadPreferences,
+        forceIpv4Fallback: Boolean,
+    ): YoutubeDLRequest =
+        apply {
+            if (preferences.proxy) {
+                NetworkDiagnostics.sanitizeProxyUrl(preferences.proxyUrl)?.let { validProxy ->
+                    enableProxy(validProxy)
+                }
+            }
+            if (preferences.forceIpv4 || forceIpv4Fallback) {
+                addOption("-4")
+            }
+        }
 
     private fun YoutubeDLRequest.useDownloadArchive(): YoutubeDLRequest =
         this.addOption("--download-archive", context.getArchiveFile().absolutePath)
@@ -692,12 +704,9 @@ object DownloadUtil {
                     if (restrictFilenames) {
                         addOption("--restrict-filenames")
                     }
-                    if (proxy) {
-                        enableProxy(proxyUrl)
-                    }
-                    if (forceIpv4) {
-                        addOption("-4")
-                    }
+                    addOption("--socket-timeout", "15")
+                    addOption("-R", "3")
+                    applyNetworkOptions(this@with, forceIpv4Fallback = false)
                     if (debug) {
                         addOption("-v")
                     }

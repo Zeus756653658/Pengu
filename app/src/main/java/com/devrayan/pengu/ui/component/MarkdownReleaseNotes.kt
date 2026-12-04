@@ -30,6 +30,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
@@ -142,19 +143,16 @@ internal fun parseReleaseMarkdownBlocks(raw: String): List<ReleaseNoteBlock> {
 }
 
 enum class ChangelogFilterMode(val label: String) {
-    ALL("All 1.2.0"),
-    PLAN_130("1.3.0 Plan"),
-    ADDED_FIXED("Add & Fix"),
-    COMPARE("Compare"),
-    HISTORY("CHANGELOG.md"),
     ONLINE("GitHub Releases"),
+    ADDED_FIXED("What's New & Fixes"),
+    HISTORY("Repo Notes (.md)"),
 }
 
 internal fun filterMarkdownBlocksBySection(
     blocks: List<ReleaseNoteBlock>,
     mode: ChangelogFilterMode,
 ): List<ReleaseNoteBlock> {
-    if (mode == ChangelogFilterMode.ALL || mode == ChangelogFilterMode.HISTORY || mode == ChangelogFilterMode.ONLINE) {
+    if (mode != ChangelogFilterMode.ADDED_FIXED) {
         return blocks
     }
     val result = mutableListOf<ReleaseNoteBlock>()
@@ -165,9 +163,8 @@ internal fun filterMarkdownBlocksBySection(
                 val h = block.text.lowercase()
                 activeSectionMatches =
                     when (mode) {
-                        ChangelogFilterMode.PLAN_130 -> "1.3.0" in h || "plan" in h
-                        ChangelogFilterMode.ADDED_FIXED -> "add" in h || "fix" in h
-                        ChangelogFilterMode.COMPARE -> "compare" in h
+                        ChangelogFilterMode.ADDED_FIXED ->
+                            "new" in h || "improv" in h || "fix" in h || "add" in h || "changelog" in h
                         else -> true
                     }
                 if (activeSectionMatches) {
@@ -201,13 +198,43 @@ internal fun parseInlineMarkdown(
             text.startsWith("**", idx) -> {
                 val end = text.indexOf("**", idx + 2)
                 if (end != -1) {
+                    val inner = text.substring(idx + 2, end)
                     withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = boldColor)) {
-                        append(text.substring(idx + 2, end))
+                        append(
+                            parseInlineMarkdown(
+                                text = inner,
+                                codeBg = codeBg,
+                                codeFg = codeFg,
+                                boldColor = boldColor,
+                                linkColor = linkColor,
+                            )
+                        )
                     }
                     idx = end + 2
                 } else {
                     append("**")
                     idx += 2
+                }
+            }
+            text[idx] == '*' -> {
+                val end = text.indexOf('*', idx + 1)
+                if (end != -1 && end > idx + 1) {
+                    val inner = text.substring(idx + 1, end)
+                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
+                        append(
+                            parseInlineMarkdown(
+                                text = inner,
+                                codeBg = codeBg,
+                                codeFg = codeFg,
+                                boldColor = boldColor,
+                                linkColor = linkColor,
+                            )
+                        )
+                    }
+                    idx = end + 1
+                } else {
+                    append('*')
+                    idx++
                 }
             }
             text[idx] == '`' -> {

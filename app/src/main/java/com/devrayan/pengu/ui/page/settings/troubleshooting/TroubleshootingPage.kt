@@ -71,18 +71,6 @@ fun TroubleShootingPage(
                         text = stringResource(R.string.issue_tracker_hint),
                     )
                     PreferenceItem(
-                        title = "Report a Bug",
-                        description = "Submit structured bug reports with screenshots & status tracking",
-                        icon = Icons.Outlined.Update,
-                        onClick = { onNavigateTo(Route.BUG_REPORT) },
-                    )
-                    PreferenceItem(
-                        title = "My Bug Reports",
-                        description = "Track submitted report status, developer replies & retry offline items",
-                        icon = Icons.Outlined.Settings,
-                        onClick = { onNavigateTo(Route.MY_BUG_REPORTS) },
-                    )
-                    PreferenceItem(
                         title = "Pengu Beta Program",
                         description = "Test experimental builds & switch between Beta / Stable",
                         icon = Icons.Outlined.Settings,
@@ -91,7 +79,7 @@ fun TroubleShootingPage(
                     val knownIssueUrlPengu = "https://github.com/Zeus756653658/Pengu/issues"
                     PreferenceItem(
                         title = "Pengu Issue Tracker",
-                        description = null,
+                        description = "Report bugs & upload screenshots on GitHub Issues",
                         icon = Icons.AutoMirrored.Outlined.OpenInNew,
                         onClick = { uriHandler.openUri(knownIssueUrlPengu) },
                     )

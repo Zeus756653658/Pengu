@@ -324,12 +324,17 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                         if (throwable is YoutubeDL.CanceledException) {
                             return@onFailure
                         }
+                        val classified =
+                            com.devrayan.pengu.util.NetworkDiagnostics.classifyError(
+                                throwable,
+                                com.devrayan.pengu.util.NetworkDiagnostics.captureNetworkSnapshot(appContext),
+                            )
                         task.downloadState = Error(throwable = throwable, action = FetchInfo)
                         NotificationUtil.notifyError(
                             title = viewState.title,
                             textId = R.string.download_error_msg,
                             notificationId = notificationId,
-                            report = throwable.stackTraceToString(),
+                            report = "${classified.userMessage}\n\n${classified.diagnosticSummary}",
                         )
                     }
             }
@@ -406,12 +411,17 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                         if (throwable is YoutubeDL.CanceledException) {
                             return@onFailure
                         }
+                        val classified =
+                            com.devrayan.pengu.util.NetworkDiagnostics.classifyError(
+                                throwable,
+                                com.devrayan.pengu.util.NetworkDiagnostics.captureNetworkSnapshot(appContext),
+                            )
                         downloadState = Error(throwable = throwable, action = Download)
                         NotificationUtil.notifyError(
                             title = viewState.title,
                             textId = R.string.fetch_info_error_msg,
                             notificationId = notificationId,
-                            report = throwable.stackTraceToString(),
+                            report = "${classified.userMessage}\n\n${classified.diagnosticSummary}",
                         )
                     }
             }
@@ -503,12 +513,17 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                         if (throwable is YoutubeDL.CanceledException) {
                             return@onFailure
                         }
+                        val classified =
+                            com.devrayan.pengu.util.NetworkDiagnostics.classifyError(
+                                throwable,
+                                com.devrayan.pengu.util.NetworkDiagnostics.captureNetworkSnapshot(appContext),
+                            )
                         downloadState = Error(throwable = throwable, action = Download)
                         NotificationUtil.notifyError(
                             title = viewState.title,
                             textId = R.string.fetch_info_error_msg,
                             notificationId = notificationId,
-                            report = throwable.stackTraceToString(),
+                            report = "${classified.userMessage}\n\n${classified.diagnosticSummary}",
                         )
                     }
                     .onSuccess {

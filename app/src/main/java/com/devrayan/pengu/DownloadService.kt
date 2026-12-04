@@ -15,13 +15,22 @@ private const val TAG = "DownloadService"
 /** This `Service` does nothing */
 class DownloadService : Service() {
 
-    override fun onBind(intent: Intent): IBinder {
+    private fun promoteToForeground() {
         val pendingIntent: PendingIntent =
             Intent(this, MainActivity::class.java).let { notificationIntent ->
                 PendingIntent.getActivity(this, 0, notificationIntent, PendingIntent.FLAG_IMMUTABLE)
             }
         val notification = NotificationUtil.makeServiceNotification(pendingIntent)
         startForeground(SERVICE_NOTIFICATION_ID, notification)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        promoteToForeground()
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent): IBinder {
+        promoteToForeground()
         return DownloadServiceBinder()
     }
 

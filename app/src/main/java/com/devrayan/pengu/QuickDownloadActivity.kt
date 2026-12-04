@@ -20,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.devrayan.pengu.ui.common.LocalDarkTheme
 import com.devrayan.pengu.ui.common.SettingsProvider
-import com.devrayan.pengu.ui.page.downloadv2.VidSnapQuickSheet
 import com.devrayan.pengu.ui.page.downloadv2.configure.Config
 import com.devrayan.pengu.ui.page.downloadv2.configure.DownloadDialog
 import com.devrayan.pengu.ui.page.downloadv2.configure.DownloadDialogViewModel
@@ -86,11 +85,6 @@ class QuickDownloadActivity : ComponentActivity() {
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
             )
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
-            } else {
-                setType(WindowManager.LayoutParams.TYPE_SYSTEM_ALERT)
-            }
         }
 
         if (Build.VERSION.SDK_INT < 33) {
@@ -98,6 +92,7 @@ class QuickDownloadActivity : ComponentActivity() {
         }
 
         val viewModel: DownloadDialogViewModel = getViewModel()
+        viewModel.postAction(Action.ShowSheet(listOf(sharedUrlCached)))
 
         setContent {
             SettingsProvider(calculateWindowSizeClass(this).widthSizeClass) {
@@ -108,8 +103,6 @@ class QuickDownloadActivity : ComponentActivity() {
                     var preferences by remember {
                         mutableStateOf(DownloadUtil.DownloadPreferences.createFromPreferences())
                     }
-
-                    var showQuickShareSheet by remember { mutableStateOf(true) }
 
                     val sheetValue = viewModel.sheetValueFlow.collectAsStateWithLifecycle().value
                     val state = viewModel.sheetStateFlow.collectAsStateWithLifecycle().value
@@ -126,50 +119,11 @@ class QuickDownloadActivity : ComponentActivity() {
                             launch { sheetState.hide() }
                                 .invokeOnCompletion {
                                     showDialog = false
-                                    if (selectionState == SelectionState.Idle && !showQuickShareSheet) {
+                                    if (selectionState == SelectionState.Idle) {
                                         this@QuickDownloadActivity.finish()
                                     }
                                 }
                         }
-                    }
-
-                    if (showQuickShareSheet) {
-                        VidSnapQuickSheet(
-                            initialAudioMode = preferences.extractAudio,
-                            initialUrl = sharedUrlCached,
-                            onDismiss = {
-                                showQuickShareSheet = false
-                                if (
-                                    !showDialog &&
-                                        sheetValue == DownloadDialogViewModel.SheetValue.Hidden &&
-                                        selectionState == SelectionState.Idle
-                                ) {
-                                    this@QuickDownloadActivity.finish()
-                                }
-                            },
-                            onStartPresetDownload = { url, presetPrefs ->
-                                preferences = presetPrefs
-                                showQuickShareSheet = false
-                                viewModel.postAction(
-                                    Action.DownloadWithPreset(listOf(url), presetPrefs)
-                                )
-                                this@QuickDownloadActivity.finish()
-                            },
-                            onOpenFullOptions = { url ->
-                                val target = url.ifBlank { sharedUrlCached }
-                                viewModel.postAction(Action.ShowSheet(listOf(target)))
-                                showQuickShareSheet = false
-                            },
-                            onOpenBrowserForSite = { siteUrl ->
-                                startActivity(
-                                    Intent(this@QuickDownloadActivity, MainActivity::class.java).apply {
-                                        action = Intent.ACTION_VIEW
-                                        data = android.net.Uri.parse(siteUrl)
-                                    }
-                                )
-                                this@QuickDownloadActivity.finish()
-                            },
-                        )
                     }
 
                     if (showDialog) {

@@ -53,6 +53,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
@@ -1227,6 +1228,13 @@ private fun PenguQueueBottomSheet(
     }
 }
 
+private enum class FxMenuSection {
+    MENU,
+    APPEARANCE,
+    EQUALIZER,
+    SLEEP_TIMER,
+}
+
 @Composable
 private fun PenguFxBottomSheet(
     playback: PenguAudioManager.PlaybackState,
@@ -1236,143 +1244,305 @@ private fun PenguFxBottomSheet(
     onSelectSliderStyle: (Int) -> Unit,
 ) {
     val context = LocalContext.current
-    Column(
-        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 26.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Text("Pengu Sound FX & Equalizer", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    var activeSection by remember { mutableStateOf(FxMenuSection.MENU) }
 
-        Column {
-            Text("Player Look", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                listOf("Apple Blur" to 0, "Material You" to 1).forEach { (label, styleVal) ->
-                    val active = playerStyle == styleVal
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (active) Color(0xFF7C3AED) else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onSelectPlayerStyle(styleVal) },
-                    ) {
-                        Text(
-                            text = label,
-                            color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                        )
-                    }
-                }
-            }
+    val lookLabel = if (playerStyle == 0) "Apple Blur" else "Material You"
+    val seekbarLabel =
+        when (sliderStyle) {
+            0 -> "Apple Slim"
+            1 -> "Squiggly"
+            else -> "Classic"
+        }
+    val eqLabel =
+        if (playback.eqEnabled) {
+            val preset = PenguAudioManager.eqPresetLabels.getOrElse(playback.eqPresetIndex) { "On" }
+            "$preset • ${playback.bassStrength / 10}%"
+        } else {
+            "Off"
+        }
+    val sleepLabel =
+        if (playback.sleepRemainingMs > 0L && playback.sleepTimerMinutes > 0) {
+            "${playback.sleepTimerMinutes}m"
+        } else {
+            "Off"
         }
 
-        Column {
-            Text("Seekbar Style", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                listOf("Apple Slim" to 0, "Squiggly Wave" to 1, "Classic" to 2).forEach { (label, valIdx) ->
-                    val active = sliderStyle == valIdx
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (active) Color(0xFF7C3AED) else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onSelectSliderStyle(valIdx) },
-                    ) {
-                        Text(
-                            text = label,
-                            color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.sp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
-                        )
-                    }
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column {
-                Text("Hardware Equalizer & Bass Boost", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text("Real-time Android AudioFX", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(
-                checked = playback.eqEnabled,
-                onCheckedChange = { PenguAudioManager.setEqEnabled(it) },
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            PenguAudioManager.eqPresetLabels.forEachIndexed { idx, name ->
-                val active = playback.eqEnabled && playback.eqPresetIndex == idx
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (active) Color(0xFF7C3AED) else MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { PenguAudioManager.selectEqPreset(idx) },
+    AnimatedContent(
+        targetState = activeSection,
+        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+        label = "fxSheetSection",
+    ) { section ->
+        when (section) {
+            FxMenuSection.MENU -> {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
                 ) {
-                    Text(
-                        text = name,
-                        color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    PenguFxMenuRow(
+                        icon = Icons.Rounded.AutoAwesome,
+                        title = "Player Look & Seekbar",
+                        value = "$lookLabel • $seekbarLabel",
+                        onClick = { activeSection = FxMenuSection.APPEARANCE },
+                    )
+                    PenguFxMenuRow(
+                        icon = Icons.Rounded.Equalizer,
+                        title = "Equalizer & Bass Boost",
+                        value = eqLabel,
+                        onClick = { activeSection = FxMenuSection.EQUALIZER },
+                    )
+                    PenguFxMenuRow(
+                        icon = Icons.Rounded.Bedtime,
+                        title = "Sleep Timer",
+                        value = sleepLabel,
+                        onClick = { activeSection = FxMenuSection.SLEEP_TIMER },
                     )
                 }
             }
-        }
 
-        Column {
-            Text(
-                text = "Bass Boost (${playback.bassStrength / 10}%)",
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
-            )
-            Slider(
-                value = playback.bassStrength.toFloat(),
-                onValueChange = {
-                    if (!playback.eqEnabled) PenguAudioManager.setEqEnabled(true)
-                    PenguAudioManager.setBassStrength(it.roundToInt())
-                },
-                valueRange = 0f..1000f,
-            )
-        }
+            FxMenuSection.APPEARANCE -> {
+                Column(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp)
+                            .padding(bottom = 26.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    PenguFxSectionHeader(
+                        title = "Player Look & Seekbar",
+                        onBack = { activeSection = FxMenuSection.MENU },
+                    )
 
-        Column {
-            Text("Sleep Timer", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                listOf(0 to "Off", 15 to "15m", 30 to "30m", 45 to "45m", 60 to "60m").forEach { (mins, lbl) ->
-                    val active =
-                        (mins == 0 && playback.sleepRemainingMs <= 0L) ||
-                            (mins > 0 && playback.sleepTimerMinutes == mins && playback.sleepRemainingMs > 0L)
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (active) Color(0xFF7C3AED) else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier =
-                            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable {
-                                PenguAudioManager.setSleepTimer(mins)
-                                val msg = if (mins > 0) "Sleep timer set: ${mins}m" else "Sleep timer turned off"
-                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                            },
+                    Column {
+                        Text("Player Look", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf("Apple Blur" to 0, "Material You" to 1).forEach { (label, styleVal) ->
+                                val active = playerStyle == styleVal
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (active) Color(0xFF7C3AED) else MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onSelectPlayerStyle(styleVal) },
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Column {
+                        Text("Seekbar Style", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf("Apple Slim" to 0, "Squiggly Wave" to 1, "Classic" to 2).forEach { (label, valIdx) ->
+                                val active = sliderStyle == valIdx
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (active) Color(0xFF7C3AED) else MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onSelectSliderStyle(valIdx) },
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            FxMenuSection.EQUALIZER -> {
+                Column(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp)
+                            .padding(bottom = 26.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    PenguFxSectionHeader(
+                        title = "Equalizer & Bass Boost",
+                        onBack = { activeSection = FxMenuSection.MENU },
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
+                        Column {
+                            Text("Hardware Equalizer & Bass Boost", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text("Real-time Android AudioFX", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = playback.eqEnabled,
+                            onCheckedChange = { PenguAudioManager.setEqEnabled(it) },
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PenguAudioManager.eqPresetLabels.forEachIndexed { idx, name ->
+                            val active = playback.eqEnabled && playback.eqPresetIndex == idx
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (active) Color(0xFF7C3AED) else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { PenguAudioManager.selectEqPreset(idx) },
+                            ) {
+                                Text(
+                                    text = name,
+                                    color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Column {
                         Text(
-                            text = lbl,
-                            color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                            text = "Bass Boost (${playback.bassStrength / 10}%)",
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            fontSize = 13.sp,
+                        )
+                        Slider(
+                            value = playback.bassStrength.toFloat(),
+                            onValueChange = {
+                                if (!playback.eqEnabled) PenguAudioManager.setEqEnabled(true)
+                                PenguAudioManager.setBassStrength(it.roundToInt())
+                            },
+                            valueRange = 0f..1000f,
                         )
                     }
                 }
             }
+
+            FxMenuSection.SLEEP_TIMER -> {
+                Column(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp)
+                            .padding(bottom = 26.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    PenguFxSectionHeader(
+                        title = "Sleep Timer",
+                        onBack = { activeSection = FxMenuSection.MENU },
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf(0 to "Off", 15 to "15m", 30 to "30m", 45 to "45m", 60 to "60m").forEach { (mins, lbl) ->
+                            val active =
+                                (mins == 0 && playback.sleepRemainingMs <= 0L) ||
+                                    (mins > 0 && playback.sleepTimerMinutes == mins && playback.sleepRemainingMs > 0L)
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (active) Color(0xFF7C3AED) else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier =
+                                    Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable {
+                                        PenguAudioManager.setSleepTimer(mins)
+                                        val msg = if (mins > 0) "Sleep timer set: ${mins}m" else "Sleep timer turned off"
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    },
+                            ) {
+                                Text(
+                                    text = lbl,
+                                    color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun PenguFxSectionHeader(
+    title: String,
+    onBack: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        IconButton(onClick = onBack, modifier = Modifier.size(34.dp)) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = title,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+private fun PenguFxMenuRow(
+    icon: ImageVector,
+    title: String,
+    value: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 22.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(23.dp),
+        )
+        Spacer(Modifier.width(18.dp))
+        Text(
+            text = title,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = value,
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+        Spacer(Modifier.width(4.dp))
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 

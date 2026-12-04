@@ -64,26 +64,25 @@ class ReleaseMarkdownParserTest {
         assertFalse(rows[1].isHeader)
         assertEquals(listOf("**Audio**", "Basic", "Pengu Music Engine"), rows[1].columns)
 
-        val planOnly = filterMarkdownBlocksBySection(blocks, ChangelogFilterMode.PLAN_130)
-        assertTrue(planOnly.any { it is ReleaseNoteBlock.SectionHeader && it.text == "4. 1.3.0 Plan" })
-        assertFalse(planOnly.any { it is ReleaseNoteBlock.SectionHeader && it.text == "1. About" })
+        val addedOnly = filterMarkdownBlocksBySection(blocks, ChangelogFilterMode.ADDED_FIXED)
+        assertTrue(addedOnly.any { it is ReleaseNoteBlock.SectionHeader && it.text == "2. Add" })
+        assertFalse(addedOnly.any { it is ReleaseNoteBlock.SectionHeader && it.text == "1. About" })
 
-        val compareOnly = filterMarkdownBlocksBySection(blocks, ChangelogFilterMode.COMPARE)
-        assertTrue(compareOnly.any { it is ReleaseNoteBlock.TableGroup })
-        assertFalse(compareOnly.any { it is ReleaseNoteBlock.SectionHeader && it.text == "4. 1.3.0 Plan" })
+        val allOnline = filterMarkdownBlocksBySection(blocks, ChangelogFilterMode.ONLINE)
+        assertEquals(blocks.size, allOnline.size)
     }
 
     @Test
     fun parseInlineMarkdown_stripsRawMarkersAndFormatsSpans() {
         val annotated =
             parseInlineMarkdown(
-                text = "**Pengu** uses `yt-dlp` and [GitHub](https://github.com) cleanly.",
+                text = "**Pengu** uses `yt-dlp`, *italic note*, **`arm64`**, and [GitHub](https://github.com) cleanly.",
                 codeBg = Color.LightGray,
                 codeFg = Color.Blue,
                 boldColor = Color.Black,
             )
 
-        assertEquals("Pengu uses  yt-dlp  and GitHub cleanly.", annotated.text)
-        assertTrue(annotated.spanStyles.size >= 3)
+        assertEquals("Pengu uses  yt-dlp , italic note,  arm64 , and GitHub cleanly.", annotated.text)
+        assertTrue(annotated.spanStyles.size >= 4)
     }
 }

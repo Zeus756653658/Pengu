@@ -253,6 +253,12 @@ object PenguAudioManager {
         updateMediaNotification()
     }
 
+    @Volatile private var libraryTracksOverride: List<DownloadedVideoInfo> = emptyList()
+
+    fun updateLibraryTracks(tracks: List<DownloadedVideoInfo>) {
+        libraryTracksOverride = tracks
+    }
+
     private fun loadAudioQueueAndMetadata(info: DownloadedVideoInfo, preserveQueue: Boolean) {
         metadataJob?.cancel()
         lyricsJob?.cancel()
@@ -261,17 +267,20 @@ object PenguAudioManager {
             App.applicationScope.launch(Dispatchers.IO) {
                 if (!preserveQueue || _state.value.queue.isEmpty()) {
                     val history = runCatching { DatabaseUtil.getDownloadHistoryFlow().first() }.getOrDefault(emptyList())
-                    val audioQueue =
+                    val downloadedAudio =
                         history
                             .reversed()
                             .filter { item ->
                                 item.videoPath.lowercase().contains(Regex(AUDIO_REGEX)) &&
                                     File(item.videoPath).exists()
                             }
+                    val combined =
+                        (downloadedAudio + libraryTracksOverride)
+                            .distinctBy { File(it.videoPath).absolutePath }
                             .ifEmpty { listOf(info) }
                     val finalQueue =
-                        if (audioQueue.any { it.id == info.id && it.videoPath == info.videoPath }) audioQueue
-                        else listOf(info) + audioQueue
+                        if (combined.any { it.id == info.id && it.videoPath == info.videoPath }) combined
+                        else listOf(info) + combined
                     val idx = finalQueue.indexOfFirst { it.id == info.id && it.videoPath == info.videoPath }
                     _state.update { st ->
                         if (st.mediaInfo?.id == info.id) st.copy(queue = finalQueue, queueIndex = idx)

@@ -549,8 +549,12 @@ private fun ProgressTaskCard(
                     )
                 }
                 is Error -> {
+                    val classified =
+                        remember(ds.throwable) {
+                            com.devrayan.pengu.util.NetworkDiagnostics.classifyError(ds.throwable)
+                        }
                     Text(
-                        text = ds.throwable.message ?: "Download failed",
+                        text = classified.userMessage,
                         fontSize = 12.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,

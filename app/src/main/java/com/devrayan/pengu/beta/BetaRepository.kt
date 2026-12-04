@@ -190,9 +190,10 @@ data class BetaOverviewData(
 class BetaRepository(private val appContext: Context) {
 
     private val client =
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
+        com.devrayan.pengu.util.NetworkDiagnostics.createOkHttpClientBuilder(
+                connectTimeoutSeconds = 15,
+                readTimeoutSeconds = 60,
+            )
             .build()
 
     private val json = Json {

@@ -87,6 +87,7 @@ import com.devrayan.pengu.ui.common.arg
 import com.devrayan.pengu.ui.common.id
 import com.devrayan.pengu.ui.common.slideInVerticallyComposable
 import com.devrayan.pengu.ui.component.PenguBottomBar
+import com.devrayan.pengu.ui.component.liquidGlass
 import com.devrayan.pengu.ui.page.browser.BrowserPage
 import com.devrayan.pengu.ui.page.command.TaskListPage
 import com.devrayan.pengu.ui.page.command.TaskLogPage
@@ -161,14 +162,9 @@ fun AppEntry(
     val cookiesViewModel: CookiesViewModel = koinViewModel()
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    val versionReport =
-        remember { com.devrayan.pengu.util.HotfixManager.getEffectiveVersionName() }
+    val versionReport = App.packageInfo.versionName.toString()
     val appName = stringResource(R.string.app_name)
     val scope = rememberCoroutineScope()
-
-    LaunchedEffect(Unit) {
-        com.devrayan.pengu.util.HotfixManager.checkAndApplyHotfixInBackground(context)
-    }
 
     var showSplash by rememberSaveable { mutableStateOf(true) }
     var detectedClipboardUrl by remember { mutableStateOf<String?>(null) }
@@ -636,16 +632,23 @@ private fun ClipboardDetectedBanner(
     onDownloadClick: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val bannerInteraction = remember { MutableInteractionSource() }
     Card(
         modifier =
             Modifier.fillMaxWidth()
-                .shadow(10.dp, RoundedCornerShape(20.dp))
-                .clickable(onClick = onDownloadClick),
-        shape = RoundedCornerShape(20.dp),
-        colors =
-            CardDefaults.cardColors(
-                containerColor = if (isDark) Color(0xFF1F1F26) else Color(0xFFFFFFFF)
-            ),
+                .liquidGlass(
+                    shape = RoundedCornerShape(22.dp),
+                    elevation = 14.dp,
+                    interactive = true,
+                    interactionSource = bannerInteraction,
+                )
+                .clickable(
+                    interactionSource = bannerInteraction,
+                    indication = null,
+                    onClick = onDownloadClick,
+                ),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),

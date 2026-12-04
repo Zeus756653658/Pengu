@@ -78,9 +78,10 @@ interface BugReportApiClient {
 
 class OkHttpBugReportApi(
     private val client: OkHttpClient =
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+        com.devrayan.pengu.util.NetworkDiagnostics.createOkHttpClientBuilder(
+                connectTimeoutSeconds = 15,
+                readTimeoutSeconds = 30,
+            )
             .writeTimeout(30, TimeUnit.SECONDS)
             .build(),
 ) : BugReportApiClient {
