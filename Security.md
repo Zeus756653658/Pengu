@@ -3,6 +3,8 @@
 **Applies to:** Pengu Android App (`com.devrayan.pengu`)  
 **Maintainer:** Dev Rayan  
 **Last Reviewed:** 2026-11-26  
+**Authorship Note:** Maintainer-authored & verified documentation (**Not AI-generated boilerplate** — based directly on Pengu's source code and local test runs).
+
 
 ---
 
