@@ -1,7 +1,7 @@
 # Pengu Security Review & Remediation Report
 
 **Target:** Pengu Android App (`app/`) *(Note: `beta-backend/` is present in the repo as an optional standalone folder but is **unused / out of scope** — `DEFAULT_BETA_SERVER_URL = ""`)*  
-**Date:** 2026-12-08  
+**Date:** 2026-11-26  
 **Standards Referenced:** OWASP Top 10 (2021), OWASP ASVS, OWASP MASVS
 
 ---
