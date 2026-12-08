@@ -92,7 +92,8 @@ half4 main(float2 fragCoord) {
     float bodyRimZone = smoothstep(-bodyR * 0.72, 0.0, dBody);
     float2 bodyOffset = -nBody * (bodyRimZone * bodyRimZone) * refraction;
 
-    // Active pill convex lens refraction (edge bend + subtle optical dome warp)
+    // Active pill convex lens refraction (only when lensRect has positive half-size)
+    float hasLens = step(0.5, lensRect.z) * step(0.5, lensRect.w);
     float2 lensCenter = lensRect.xy;
     float2 lensHalf = max(lensRect.zw, float2(1.0));
     float lensR = min(lensHalf.x, lensHalf.y);
@@ -100,10 +101,10 @@ half4 main(float2 fragCoord) {
     float dLens = sdRoundRect(relLens, lensHalf, lensR);
     float2 nLens = bodyNormal(relLens, lensHalf, lensR);
 
-    float inLens = 1.0 - smoothstep(-1.5, 2.5, dLens);
+    float inLens = (1.0 - smoothstep(-1.5, 2.5, dLens)) * hasLens;
     float lensBevel = smoothstep(-lensR * 0.92, 0.0, dLens) * inLens;
     float domeScale = clamp(refraction / 20.0, 0.0, 1.8);
-    float2 lensOffset = (-nLens * lensBevel * (refraction * 1.25)) - (relLens * (0.06 * domeScale) * inLens);
+    float2 lensOffset = ((-nLens * lensBevel * (refraction * 1.25)) - (relLens * (0.06 * domeScale) * inLens)) * hasLens;
 
     float2 totalOffset = bodyOffset + lensOffset;
     float2 sampleCoord = clamp(fragCoord + totalOffset, float2(0.0), resolution - float2(1.0));

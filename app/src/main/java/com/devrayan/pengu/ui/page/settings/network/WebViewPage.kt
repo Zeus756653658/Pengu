@@ -119,7 +119,8 @@ fun WebViewPage(cookiesViewModel: CookiesViewModel, onDismissRequest: () -> Unit
                     view: WebView?,
                     request: WebResourceRequest?,
                 ): Boolean {
-                    return if (request?.url?.scheme?.contains("http") == true)
+                    val scheme = request?.url?.scheme?.lowercase()
+                    return if (scheme == "http" || scheme == "https")
                         super.shouldOverrideUrlLoading(view, request)
                     else true
                 }
@@ -135,12 +136,17 @@ fun WebViewPage(cookiesViewModel: CookiesViewModel, onDismissRequest: () -> Unit
             factory = { context ->
                 WebView(context).apply {
                     settings.run {
-                        javaScriptCanOpenWindowsAutomatically = true
+                        javaScriptCanOpenWindowsAutomatically = false
                         javaScriptEnabled = true
                         domStorageEnabled = true
+                        allowFileAccess = false
+                        allowContentAccess = false
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                            safeBrowsingEnabled = true
+                        }
                         USER_AGENT_STRING.updateString(userAgentString)
                     }
-                    cookieManager.setAcceptThirdPartyCookies(this, true)
+                    cookieManager.setAcceptThirdPartyCookies(this, false)
                 }
             },
         )

@@ -135,13 +135,15 @@ class MainActivity : AppCompatActivity() {
 
         return when (intent.action) {
             Intent.ACTION_VIEW -> {
-                intent.dataString
+                com.devrayan.pengu.util.CommandSecurityUtil.sanitizeMediaUrl(intent.dataString)
             }
 
             Intent.ACTION_SEND -> {
                 intent.getStringExtra(Intent.EXTRA_TEXT)?.let { sharedContent ->
                     intent.removeExtra(Intent.EXTRA_TEXT)
-                    matchUrlFromSharedText(sharedContent).also { matchedUrl ->
+                    com.devrayan.pengu.util.CommandSecurityUtil.sanitizeMediaUrl(
+                        matchUrlFromSharedText(sharedContent)
+                    )?.also { matchedUrl ->
                         if (sharedUrlCached != matchedUrl) {
                             sharedUrlCached = matchedUrl
                         }

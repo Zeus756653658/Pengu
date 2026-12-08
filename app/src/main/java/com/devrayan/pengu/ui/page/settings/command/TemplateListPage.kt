@@ -65,8 +65,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.devrayan.pengu.R
+import com.devrayan.pengu.database.backup.Backup
 import com.devrayan.pengu.database.backup.BackupUtil
+import com.devrayan.pengu.database.backup.BackupUtil.decodeToBackup
 import com.devrayan.pengu.database.objects.CommandTemplate
+import com.devrayan.pengu.util.CommandSecurityUtil
 import com.devrayan.pengu.ui.common.HapticFeedback.slightHapticFeedback
 import com.devrayan.pengu.ui.common.intState
 import com.devrayan.pengu.ui.component.BackButton
@@ -117,6 +120,8 @@ fun TemplateListPage(onNavigateBack: () -> Unit, onNavigateToEditPage: (Int) -> 
 
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showShortcutsDialog by remember { mutableStateOf(false) }
+    var pendingImportJson by remember { mutableStateOf<String?>(null) }
+    var pendingImportBackup by remember { mutableStateOf<Backup?>(null) }
     var isCustomCommandEnabled by remember { mutableStateOf(CUSTOM_COMMAND.getBoolean()) }
 
     var selectedTemplateId by TEMPLATE_ID.intState
@@ -191,15 +196,20 @@ fun TemplateListPage(onNavigateBack: () -> Unit, onNavigateToEditPage: (Int) -> 
                                     onClick = {
                                         scope.launch {
                                             expanded = false
-                                            clipboardManager.getText()?.text?.let {
-                                                if (it.isNotEmpty()) {
-                                                    val res =
-                                                        DatabaseUtil.importTemplatesFromJson(it)
-                                                    snackbarHostState.showSnackbar(
-                                                        context
-                                                            .getString(R.string.template_imported)
-                                                            .format(res)
-                                                    )
+                                            clipboardManager.getText()?.text?.let { rawJson ->
+                                                if (rawJson.isNotEmpty()) {
+                                                    rawJson.decodeToBackup()
+                                                        .onSuccess { backup ->
+                                                            pendingImportJson = rawJson
+                                                            pendingImportBackup = backup
+                                                        }
+                                                        .onFailure {
+                                                            snackbarHostState.showSnackbar(
+                                                                context
+                                                                    .getString(R.string.template_imported)
+                                                                    .format(0)
+                                                            )
+                                                        }
                                                 }
                                             }
                                         }
@@ -386,6 +396,58 @@ fun TemplateListPage(onNavigateBack: () -> Unit, onNavigateToEditPage: (Int) -> 
                         isMultiSelectEnabled = false
                     }
                     showDeleteDialog = false
+                }
+            },
+        )
+    }
+
+    if (pendingImportJson != null && pendingImportBackup != null) {
+        val candidateTemplates = pendingImportBackup?.templates.orEmpty()
+        val dangerousFlags =
+            candidateTemplates
+                .flatMap { CommandSecurityUtil.findDangerousTemplateFlags(it.template) }
+                .distinct()
+        AlertDialog(
+            onDismissRequest = {
+                pendingImportJson = null
+                pendingImportBackup = null
+            },
+            title = { Text("Confirm Template Import") },
+            text = {
+                val summary =
+                    buildString {
+                        append("Import ${candidateTemplates.size} command template(s) from clipboard?\n")
+                        candidateTemplates.take(3).forEach { tpl ->
+                            append("\n• ${tpl.name}: ${tpl.template.take(80)}")
+                        }
+                        if (dangerousFlags.isNotEmpty()) {
+                            append(
+                                "\n\nSecurity warning: contains powerful flags (${dangerousFlags.joinToString(", ")}). Only import templates from sources you trust."
+                            )
+                        }
+                    }
+                Text(text = summary)
+            },
+            dismissButton = {
+                DismissButton {
+                    pendingImportJson = null
+                    pendingImportBackup = null
+                }
+            },
+            confirmButton = {
+                ConfirmButton {
+                    val jsonToImport = pendingImportJson ?: return@ConfirmButton
+                    pendingImportJson = null
+                    pendingImportBackup = null
+                    scope.launch {
+                        val res =
+                            withContext(Dispatchers.IO) {
+                                DatabaseUtil.importTemplatesFromJson(jsonToImport)
+                            }
+                        snackbarHostState.showSnackbar(
+                            context.getString(R.string.template_imported).format(res)
+                        )
+                    }
                 }
             },
         )

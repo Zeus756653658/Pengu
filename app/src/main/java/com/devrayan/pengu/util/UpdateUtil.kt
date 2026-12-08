@@ -55,6 +55,7 @@ object UpdateUtil {
                 connectTimeoutSeconds = 15,
                 readTimeoutSeconds = 60,
             )
+            .followSslRedirects(false)
             .build()
 
     private val requestForLatestRelease =
@@ -492,29 +493,48 @@ object UpdateUtil {
             .toSet()
     }
 
+    internal fun isCertAndPackageMatch(
+        installedPackageName: String,
+        candidatePackageName: String?,
+        installedDigests: Set<String>,
+        candidateDigests: Set<String>,
+    ): Pair<Boolean, String?> {
+        if (candidatePackageName.isNullOrBlank() || candidatePackageName != installedPackageName) {
+            return false to "Downloaded APK package name ($candidatePackageName) does not match $installedPackageName"
+        }
+        if (installedDigests.isEmpty()) {
+            return false to "Unable to verify installed Pengu signing certificate"
+        }
+        if (candidateDigests.isEmpty()) {
+            return false to "Downloaded APK has no readable signing certificate"
+        }
+        val matched = installedDigests.intersect(candidateDigests).isNotEmpty()
+        return matched to if (matched) null else "APK signing certificate does not match installed Pengu signature"
+    }
+
     fun verifyApkSigningCertificate(context: Context, apkFile: File): CertVerifyResult {
+        val candidatePackageName =
+            runCatching {
+                    context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)?.packageName
+                }
+                .getOrNull()
         val installedDigests = extractPackageCertSha256s(context, archivePath = null)
         val candidateDigests = extractPackageCertSha256s(context, archivePath = apkFile.absolutePath)
         val installedFirst = installedDigests.firstOrNull().orEmpty()
         val candidateFirst = candidateDigests.firstOrNull().orEmpty()
 
-        if (candidateDigests.isEmpty()) {
-            return CertVerifyResult(
-                matched = false,
-                installedSha256 = installedFirst,
-                candidateSha256 = "",
-                reason = "Downloaded APK has no readable signing certificate",
+        val (matched, reason) =
+            isCertAndPackageMatch(
+                installedPackageName = context.packageName,
+                candidatePackageName = candidatePackageName,
+                installedDigests = installedDigests,
+                candidateDigests = candidateDigests,
             )
-        }
-        val intersection = installedDigests.intersect(candidateDigests)
-        val matched = installedDigests.isEmpty() || intersection.isNotEmpty()
         return CertVerifyResult(
             matched = matched,
             installedSha256 = installedFirst,
             candidateSha256 = candidateFirst,
-            reason =
-                if (matched) null
-                else "APK signing certificate does not match installed Pengu signature",
+            reason = reason,
         )
     }
 

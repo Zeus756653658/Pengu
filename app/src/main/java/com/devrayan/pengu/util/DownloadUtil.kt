@@ -95,7 +95,7 @@ object DownloadUtil {
         ) { forceIpv4Fallback ->
             YoutubeDL.runCatching {
                 ToastUtil.makeToastSuspend(context.getString(R.string.fetching_playlist_info))
-                val request = YoutubeDLRequest(playlistURL)
+                val request = CommandSecurityUtil.safeYoutubeDLRequest(playlistURL)
                 with(request) {
                     addOption("--flat-playlist")
                     addOption("--dump-single-json")
@@ -186,7 +186,7 @@ object DownloadUtil {
                 val attemptResult =
                     with(preferences) {
                         val request =
-                            YoutubeDLRequest(url).apply {
+                            CommandSecurityUtil.safeYoutubeDLRequest(url).apply {
                                 addOption("-o", BASENAME)
                                 if (restrictFilenames) {
                                     addOption("--restrict-filenames")
@@ -746,7 +746,7 @@ object DownloadUtil {
 
             var lastFailure: Throwable? = null
             for (clientProfile in clientProfiles) {
-                val request = YoutubeDLRequest(url)
+                val request = CommandSecurityUtil.safeYoutubeDLRequest(url)
                 val pathBuilder = StringBuilder()
                 val outputBuilder = StringBuilder()
 
@@ -974,11 +974,14 @@ object DownloadUtil {
         preferences: DownloadPreferences,
         progressCallback: ((Float, Long, String) -> Unit),
     ): Result<YoutubeDLResponse> {
-        val urlList = urlString.split(Regex("[\n ]")).filter { it.isNotBlank() }
+        val urlList = CommandSecurityUtil.sanitizeMediaUrlList(urlString)
+        if (urlList.isEmpty()) {
+            return Result.failure(SecurityException("No valid HTTP(S) URLs provided"))
+        }
 
         val request =
             with(preferences) {
-                YoutubeDLRequest(urlList).apply {
+                CommandSecurityUtil.safeYoutubeDLRequest(urlList).apply {
                     commandDirectory.takeIf { it.isNotEmpty() }?.let { addOption("-P", it) }
                     addOption("--newline")
                     if (aria2c) {
@@ -1015,11 +1018,12 @@ object DownloadUtil {
         downloadPreferences.run {
             val taskId = Downloader.makeKey(url = url, templateName = template.name)
             val notificationId = taskId.toNotificationId()
-            val urlList = url.split(Regex("[\n ]")).filter { it.isNotBlank() }
+            val urlList = CommandSecurityUtil.sanitizeMediaUrlList(url)
+            if (urlList.isEmpty()) return
 
             ToastUtil.makeToastSuspend(context.getString(R.string.start_execute))
             val request =
-                YoutubeDLRequest(urlList).apply {
+                CommandSecurityUtil.safeYoutubeDLRequest(urlList).apply {
                     commandDirectory.takeIf { it.isNotEmpty() }?.let { addOption("-P", it) }
                     addOption("--newline")
                     if (aria2c) {
