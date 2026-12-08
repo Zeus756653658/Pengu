@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.devrayan.pengu.database.objects.CommandTemplate
 import com.devrayan.pengu.download.DownloaderV2
+import com.devrayan.pengu.download.EngineRouter
 import com.devrayan.pengu.download.Task
 import com.devrayan.pengu.util.DownloadUtil
 import com.devrayan.pengu.util.PlaylistResult
@@ -180,7 +181,15 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
         urlList: List<String>,
         preferences: DownloadUtil.DownloadPreferences,
     ) {
-        urlList.forEach { downloader.enqueue(Task(url = it, preferences = preferences)) }
+        urlList.forEach { rawUrl ->
+            val type =
+                when (EngineRouter.classify(rawUrl)) {
+                    EngineRouter.DownloadPipeline.DIRECT_FILE ->
+                        Task.TypeInfo.DirectFile(EngineRouter.extractDisplayName(rawUrl))
+                    EngineRouter.DownloadPipeline.MEDIA_YTDLP -> Task.TypeInfo.URL
+                }
+            downloader.enqueue(Task(url = rawUrl, type = type, preferences = preferences))
+        }
         hideDialog()
     }
 
@@ -213,6 +222,10 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
 
     private fun showDialog(action: Action.ShowSheet) {
         val urlList = action.urlList
+        if (!urlList.isNullOrEmpty() && urlList.all { EngineRouter.classify(it) != EngineRouter.DownloadPipeline.MEDIA_YTDLP }) {
+            downloadWithPreset(urlList, DownloadUtil.DownloadPreferences.createFromPreferences())
+            return
+        }
         if (!urlList.isNullOrEmpty()) {
             mSheetStateFlow.update { SheetState.Configure(urlList) }
         } else {

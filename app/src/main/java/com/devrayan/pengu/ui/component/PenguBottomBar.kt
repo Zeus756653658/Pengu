@@ -1,9 +1,11 @@
 package com.devrayan.pengu.ui.component
 
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,21 +49,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.devrayan.pengu.ui.common.HapticFeedback.slightHapticFeedback
 import com.devrayan.pengu.ui.common.LocalDarkTheme
 import com.devrayan.pengu.ui.common.Route
+import com.devrayan.pengu.ui.common.booleanState
 import com.devrayan.pengu.ui.common.intState
+import com.devrayan.pengu.util.PENGU_GLASS_BLUR
+import com.devrayan.pengu.util.PENGU_GLASS_REFRACTION
 import com.devrayan.pengu.util.PENGU_GLASS_STYLE
+import com.devrayan.pengu.util.PENGU_GLASS_TRANSPARENCY
+import com.devrayan.pengu.util.PENGU_LIQUID_GLASS_ENABLED
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -121,8 +134,13 @@ fun PenguBottomBar(
     onNavigate: (String) -> Unit,
 ) {
     val isDark = LocalDarkTheme.current.isDarkTheme()
+    val glassEnabled by PENGU_LIQUID_GLASS_ENABLED.booleanState
+    val glassTransparency by PENGU_GLASS_TRANSPARENCY.intState
+    val glassBlur by PENGU_GLASS_BLUR.intState
+    val glassRefraction by PENGU_GLASS_REFRACTION.intState
     val glassStyle by PENGU_GLASS_STYLE.intState
-    val isLiquid = glassStyle == 0
+    val isLiquid = glassEnabled && glassStyle == 0
+    val opacityScale = ((100 - glassTransparency) / 100f).coerceIn(0f, 1f)
     val view = LocalView.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -147,78 +165,110 @@ fun PenguBottomBar(
     val latestSelectedIndex by rememberUpdatedState(selectedIndex)
     val latestCurrentRoute by rememberUpdatedState(currentRoute)
     val latestOnNavigate by rememberUpdatedState(onNavigate)
+    val backdropCapture = LocalBackdropCapture.current
+    val hasLiveBackdrop = glassEnabled && backdropCapture != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val liquidShader =
+        remember(isLiquid) {
+            if (isLiquid && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                createLiquidGlassShader()
+            } else null
+        }
 
-    // Capsule & Glass Brushes (translucent smoky Liquid Glass so white icons stay crisp in all themes)
+    // 100% iOS Liquid Glass: clear optical surface with live refraction (fallback tint only when no live backdrop)
     val capsuleBackground =
-        remember(isDark, isLiquid) {
-            if (isLiquid) {
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF1F222A).copy(alpha = if (isDark) 0.72f else 0.76f),
-                        Color(0xFF111319).copy(alpha = if (isDark) 0.82f else 0.84f),
+        remember(isDark, glassEnabled, isLiquid, hasLiveBackdrop, glassTransparency) {
+            when {
+                !glassEnabled -> {
+                    val solid = if (isDark) Color(0xFF1A1C24) else Color(0xFFF3F4F8)
+                    Brush.verticalGradient(listOf(solid, solid))
+                }
+                hasLiveBackdrop && isLiquid -> {
+                    val tintAlpha = ((100 - glassTransparency) * 0.0025f).coerceIn(0.0f, 0.20f)
+                    val tint = (if (isDark) Color(0xFF12141C) else Color.White).copy(alpha = tintAlpha)
+                    Brush.verticalGradient(listOf(tint, tint))
+                }
+                hasLiveBackdrop -> {
+                    val matte =
+                        if (isDark) Color(0xFF14161F).copy(alpha = 0.28f)
+                        else Color.White.copy(alpha = 0.34f)
+                    Brush.verticalGradient(listOf(matte, matte))
+                }
+                isLiquid ->
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (isDark) 0.08f else 0.20f),
+                            Color.White.copy(alpha = if (isDark) 0.04f else 0.10f),
+                        )
                     )
-                )
-            } else {
-                val matte = Color(0xFF181A22).copy(alpha = 0.92f)
-                Brush.verticalGradient(listOf(matte, matte))
+                else -> {
+                    val matte =
+                        if (isDark) Color(0xFF1E222A).copy(alpha = 0.35f)
+                        else Color.White.copy(alpha = 0.55f)
+                    Brush.verticalGradient(listOf(matte, matte))
+                }
             }
         }
 
     val capsuleTopHighlight =
-        remember(isLiquid) {
-            Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = if (isLiquid) 0.16f else 0.06f),
-                    Color.Transparent,
-                    Color.White.copy(alpha = if (isLiquid) 0.05f else 0.0f),
+        remember(isLiquid, hasLiveBackdrop) {
+            if (hasLiveBackdrop && isLiquid) {
+                Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+            } else {
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (isLiquid) 0.16f else 0.08f),
+                        Color.Transparent,
+                        Color.White.copy(alpha = if (isLiquid) 0.04f else 0.0f),
+                    )
                 )
-            )
+            }
         }
 
     val capsuleRimBorder =
-        remember(isLiquid) {
+        remember(isDark, isLiquid) {
             if (isLiquid) {
                 Brush.linearGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.44f),
-                        Color.White.copy(alpha = 0.10f),
-                        Color.White.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = if (isDark) 0.58f else 0.85f),
+                        Color.White.copy(alpha = 0.14f),
+                        Color.White.copy(alpha = if (isDark) 0.36f else 0.65f),
                     )
                 )
             } else {
-                val soft = Color.White.copy(alpha = 0.14f)
+                val soft = Color.White.copy(alpha = 0.22f)
                 Brush.linearGradient(listOf(soft, soft))
             }
         }
 
     val activePillFill =
-        remember(isLiquid) {
+        remember(isDark, isLiquid, opacityScale, hasLiveBackdrop) {
+            val scale = if (hasLiveBackdrop) opacityScale else opacityScale.coerceAtLeast(0.35f)
             if (isLiquid) {
                 Brush.verticalGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.26f),
-                        Color.White.copy(alpha = 0.13f),
-                        Color.White.copy(alpha = 0.19f),
+                        Color.White.copy(alpha = (if (isDark) 0.20f else 0.42f) * scale),
+                        Color.White.copy(alpha = (if (isDark) 0.09f else 0.22f) * scale),
+                        Color.White.copy(alpha = (if (isDark) 0.15f else 0.32f) * scale),
                     )
                 )
             } else {
-                val mattePill = Color.White.copy(alpha = 0.18f)
+                val mattePill = Color.White.copy(alpha = (if (isDark) 0.16f else 0.35f) * scale)
                 Brush.verticalGradient(listOf(mattePill, mattePill))
             }
         }
 
     val activePillRim =
-        remember(isLiquid) {
+        remember(isDark, isLiquid) {
             if (isLiquid) {
                 Brush.linearGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.82f),
-                        Color.White.copy(alpha = 0.18f),
-                        Color.White.copy(alpha = 0.52f),
+                        Color.White.copy(alpha = if (isDark) 0.85f else 0.95f),
+                        Color.White.copy(alpha = 0.20f),
+                        Color.White.copy(alpha = if (isDark) 0.55f else 0.78f),
                     )
                 )
             } else {
-                val soft = Color.White.copy(alpha = 0.30f)
+                val soft = Color.White.copy(alpha = 0.32f)
                 Brush.linearGradient(listOf(soft, soft))
             }
         }
@@ -266,6 +316,9 @@ fun PenguBottomBar(
         }
     }
 
+    var capsuleSizePx by remember { mutableStateOf(IntSize.Zero) }
+    var capsuleOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+
     Box(
         modifier =
             modifier
@@ -281,29 +334,93 @@ fun PenguBottomBar(
                     .fillMaxWidth()
                     .height(60.dp)
                     .shadow(
-                        elevation = if (isLiquid) 20.dp else 12.dp,
+                        elevation = if (isLiquid) 18.dp else 10.dp,
                         shape = CircleShape,
-                        spotColor = Color.Black.copy(alpha = 0.48f),
-                        ambientColor = Color.Black.copy(alpha = 0.28f),
+                        spotColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.18f),
+                        ambientColor = Color.Black.copy(alpha = if (isDark) 0.25f else 0.10f),
                     )
                     .clip(CircleShape)
+                    .onSizeChanged { capsuleSizePx = it }
+                    .onGloballyPositioned { capsuleOriginInRoot = it.positionInRoot() }
                     .background(capsuleBackground)
                     .background(capsuleTopHighlight)
                     .border(
-                        width = if (isLiquid) 1.dp else 0.8.dp,
+                        width = if (isLiquid) 1.15.dp else 0.85.dp,
                         brush = capsuleRimBorder,
                         shape = CircleShape,
-                    )
-                    .padding(5.dp)
-                    .onSizeChanged { size ->
-                        val newWidth = size.width.toFloat()
-                        if (newWidth != trackWidthPx && newWidth > 0f) {
-                            trackWidthPx = newWidth
-                            val initialSlot = newWidth / tabCount
-                            scope.launch { pillOffsetPx.snapTo(latestSelectedIndex * initialSlot) }
+                    ),
+        ) {
+            if (hasLiveBackdrop && backdropCapture != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val lensPadPx = with(density) { 5.dp.toPx() }
+                val blurPx = with(density) { (if (isLiquid) glassBlur.dp else glassBlur.coerceAtLeast(4).dp).toPx() }
+                val refractionPx = with(density) { glassRefraction.dp.toPx() }
+                val chromaPx = with(density) { (glassRefraction * 0.14f).dp.toPx() }
+                var cachedKey by remember { mutableStateOf("") }
+                var cachedEffect by remember { mutableStateOf<androidx.compose.ui.graphics.RenderEffect?>(null) }
+
+                Canvas(
+                    modifier =
+                        Modifier.matchParentSize().graphicsLayer {
+                            clip = true
+                            shape = CircleShape
+                            if (capsuleSizePx.width > 1 && capsuleSizePx.height > 1) {
+                                val morph = morphFactorState.value
+                                val baseSlotW =
+                                    if (slotWidthPx > 0f) slotWidthPx
+                                    else capsuleSizePx.width / tabCount.toFloat()
+                                val activeW = baseSlotW * (1f + morph * 0.16f)
+                                val activeH =
+                                    (capsuleSizePx.height - lensPadPx * 2f).coerceAtLeast(1f) *
+                                        (1f - morph * 0.06f)
+                                val lensCx = lensPadPx + pillOffsetPx.value + baseSlotW * 0.5f
+                                val lensCy = capsuleSizePx.height * 0.5f
+                                val nextKey =
+                                    "${capsuleSizePx.width}x${capsuleSizePx.height}_${lensCx.toInt()}_${morph}_${blurPx.toInt()}_${refractionPx.toInt()}_${glassTransparency}_${isDark}_${isLiquid}"
+                                if (nextKey != cachedKey) {
+                                    cachedKey = nextKey
+                                    cachedEffect =
+                                        buildLiquidGlassRenderEffect(
+                                            shader = liquidShader,
+                                            widthPx = capsuleSizePx.width.toFloat(),
+                                            heightPx = capsuleSizePx.height.toFloat(),
+                                            lensCenterX = lensCx,
+                                            lensCenterY = lensCy,
+                                            lensHalfW = activeW * 0.5f,
+                                            lensHalfH = activeH * 0.5f,
+                                            blurRadiusPx = blurPx,
+                                            refractionPx = refractionPx,
+                                            chromaPx = chromaPx,
+                                            isDark = isDark,
+                                            isLiquid = isLiquid,
+                                            sheenStrength = opacityScale,
+                                        )
+                                }
+                                renderEffect = cachedEffect
+                            }
                         }
-                    }
-                    .pointerInput(tabCount) {
+                ) {
+                    val dx = capsuleOriginInRoot.x - backdropCapture.originInRoot.x
+                    val dy = capsuleOriginInRoot.y - backdropCapture.originInRoot.y
+                    translate(left = -dx, top = -dy) { drawLayer(backdropCapture.layer) }
+                }
+            }
+
+            Box(
+                contentAlignment = Alignment.CenterStart,
+                modifier =
+                    Modifier.fillMaxSize()
+                        .padding(5.dp)
+                        .onSizeChanged { size ->
+                            val newWidth = size.width.toFloat()
+                            if (newWidth != trackWidthPx && newWidth > 0f) {
+                                trackWidthPx = newWidth
+                                val initialSlot = newWidth / tabCount
+                                scope.launch {
+                                    pillOffsetPx.snapTo(latestSelectedIndex * initialSlot)
+                                }
+                            }
+                        }
+                        .pointerInput(tabCount) {
                         detectHorizontalDragGestures(
                             onDragStart = {
                                 if (slotWidthPx <= 0f) return@detectHorizontalDragGestures
@@ -430,12 +547,14 @@ fun PenguBottomBar(
                                     navigateSafely(index)
                                 },
                     ) {
+                        val activeIconColor = if (isDark) Color.White else Color(0xFF111827)
                         Icon(
                             imageVector =
                                 if (isHighlighted) item.selectedIcon else item.unselectedIcon,
                             contentDescription = item.title,
                             tint =
-                                if (isHighlighted) Color.White else Color.White.copy(alpha = 0.78f),
+                                if (isHighlighted) activeIconColor
+                                else activeIconColor.copy(alpha = 0.68f),
                             modifier =
                                 Modifier.size(23.dp).graphicsLayer {
                                     val s = iconScaleState.value
@@ -445,6 +564,7 @@ fun PenguBottomBar(
                         )
                     }
                 }
+            }
             }
         }
     }

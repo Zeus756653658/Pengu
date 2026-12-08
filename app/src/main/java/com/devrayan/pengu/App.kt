@@ -43,6 +43,7 @@ import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -95,11 +96,13 @@ class App : Application() {
                 YoutubeDL.init(this@App)
                 FFmpeg.init(this@App)
                 Aria2c.init(this@App)
+                ytdlpInitDeferred.complete(true)
                 DownloadUtil.getCookiesContentFromDatabase().getOrNull()?.let {
                     FileUtil.writeContentToFile(it, getCookiesFile())
                 }
                 UpdateUtil.deleteOutdatedApk()
             } catch (th: Throwable) {
+                ytdlpInitDeferred.complete(false)
                 withContext(Dispatchers.Main) { startCrashReportActivity(th) }
             }
         }
@@ -137,6 +140,22 @@ class App : Application() {
         lateinit var packageInfo: PackageInfo
 
         @Volatile var isServiceRunning = false
+        val ytdlpInitDeferred = CompletableDeferred<Boolean>()
+
+        fun ensureYtDlpReady(appContext: Context = context) {
+            if (!ytdlpInitDeferred.isCompleted) {
+                runCatching {
+                    kotlinx.coroutines.runBlocking { ytdlpInitDeferred.await() }
+                }
+            }
+            if (ytdlpInitDeferred.getCompleted() == false) {
+                runCatching {
+                    YoutubeDL.init(appContext)
+                    FFmpeg.init(appContext)
+                    Aria2c.init(appContext)
+                }
+            }
+        }
 
         private val connection =
             object : ServiceConnection {

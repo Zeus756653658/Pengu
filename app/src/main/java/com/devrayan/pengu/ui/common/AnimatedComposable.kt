@@ -22,25 +22,11 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDeepLink
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
-import com.devrayan.pengu.ui.common.motion.EmphasizeEasing
-import com.devrayan.pengu.ui.common.motion.EmphasizedAccelerate
-import com.devrayan.pengu.ui.common.motion.EmphasizedDecelerate
-import com.devrayan.pengu.ui.common.motion.materialSharedAxisXIn
-import com.devrayan.pengu.ui.common.motion.materialSharedAxisXOut
+import com.devrayan.pengu.ui.component.SwiftMotion
 
 const val DURATION_ENTER = 400
 const val DURATION_EXIT = 200
 const val initialOffset = 0.10f
-
-private fun <T> enterTween() = tween<T>(durationMillis = DURATION_ENTER, easing = EmphasizeEasing)
-
-private fun <T> exitTween() = tween<T>(durationMillis = DURATION_ENTER, easing = EmphasizeEasing)
-
-private val fadeSpring =
-    spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
-private val fadeTween = tween<Float>(durationMillis = DURATION_EXIT)
-
-private val fadeSpec = fadeTween
 
 fun NavGraphBuilder.animatedComposable(
     route: String,
@@ -66,27 +52,41 @@ fun NavGraphBuilder.animatedComposablePredictiveBack(
         route = route,
         arguments = arguments,
         deepLinks = deepLinks,
-        enterTransition = { materialSharedAxisXIn(initialOffsetX = { (it * 0.15f).toInt() }) },
+        enterTransition = {
+            slideInHorizontally(
+                initialOffsetX = { it },
+                animationSpec = SwiftMotion.PushIntSpring,
+            ) + fadeIn(animationSpec = SwiftMotion.TabFadeSpring, initialAlpha = 0.92f)
+        },
         exitTransition = {
-            materialSharedAxisXOut(targetOffsetX = { -(it * initialOffset).toInt() })
+            slideOutHorizontally(
+                targetOffsetX = { -(it * 0.28f).toInt() },
+                animationSpec = SwiftMotion.PushIntSpring,
+            ) + fadeOut(animationSpec = SwiftMotion.TabFadeSpring, targetAlpha = 0.88f)
         },
         popEnterTransition = {
-            scaleIn(
-                animationSpec = tween(durationMillis = 350, easing = EmphasizedDecelerate),
-                initialScale = 0.9f,
-            ) + materialSharedAxisXIn(initialOffsetX = { -(it * initialOffset).toInt() })
+            slideInHorizontally(
+                initialOffsetX = { -(it * 0.28f).toInt() },
+                animationSpec = SwiftMotion.PushIntSpring,
+            ) + fadeIn(animationSpec = SwiftMotion.TabFadeSpring, initialAlpha = 0.88f)
         },
         popExitTransition = {
-            materialSharedAxisXOut(targetOffsetX = { (it * initialOffset).toInt() }) +
-                scaleOut(
-                    targetScale = 0.9f,
-                    animationSpec = tween(durationMillis = 350, easing = EmphasizedAccelerate),
-                )
+            slideOutHorizontally(
+                targetOffsetX = { it },
+                animationSpec = SwiftMotion.PushIntSpring,
+            ) + fadeOut(animationSpec = SwiftMotion.TabFadeSpring, targetAlpha = 0.92f)
         },
         content = content,
     )
 
 fun NavGraphBuilder.animatedComposableLegacy(
+    route: String,
+    arguments: List<NamedNavArgument> = emptyList(),
+    deepLinks: List<NavDeepLink> = emptyList(),
+    content: @Composable AnimatedVisibilityScope.(NavBackStackEntry) -> Unit,
+) = animatedComposablePredictiveBack(route, arguments, deepLinks, content)
+
+fun NavGraphBuilder.swiftTabComposable(
     route: String,
     arguments: List<NamedNavArgument> = emptyList(),
     deepLinks: List<NavDeepLink> = emptyList(),
@@ -97,16 +97,32 @@ fun NavGraphBuilder.animatedComposableLegacy(
         arguments = arguments,
         deepLinks = deepLinks,
         enterTransition = {
-            materialSharedAxisXIn(initialOffsetX = { (it * initialOffset).toInt() })
+            fadeIn(animationSpec = SwiftMotion.TabFadeSpring) +
+                scaleIn(
+                    initialScale = 0.985f,
+                    animationSpec = SwiftMotion.TabFadeSpring,
+                )
         },
         exitTransition = {
-            materialSharedAxisXOut(targetOffsetX = { -(it * initialOffset).toInt() })
+            fadeOut(animationSpec = SwiftMotion.TabFadeSpring) +
+                scaleOut(
+                    targetScale = 0.985f,
+                    animationSpec = SwiftMotion.TabFadeSpring,
+                )
         },
         popEnterTransition = {
-            materialSharedAxisXIn(initialOffsetX = { -(it * initialOffset).toInt() })
+            fadeIn(animationSpec = SwiftMotion.TabFadeSpring) +
+                scaleIn(
+                    initialScale = 0.985f,
+                    animationSpec = SwiftMotion.TabFadeSpring,
+                )
         },
         popExitTransition = {
-            materialSharedAxisXOut(targetOffsetX = { (it * initialOffset).toInt() })
+            fadeOut(animationSpec = SwiftMotion.TabFadeSpring) +
+                scaleOut(
+                    targetScale = 0.985f,
+                    animationSpec = SwiftMotion.TabFadeSpring,
+                )
         },
         content = content,
     )
@@ -122,14 +138,18 @@ fun NavGraphBuilder.animatedComposableVariant(
         arguments = arguments,
         deepLinks = deepLinks,
         enterTransition = {
-            slideInHorizontally(enterTween(), initialOffsetX = { (it * initialOffset).toInt() }) +
-                fadeIn(fadeSpec)
+            slideInHorizontally(
+                animationSpec = SwiftMotion.PushIntSpring,
+                initialOffsetX = { (it * 0.22f).toInt() },
+            ) + fadeIn(SwiftMotion.TabFadeSpring)
         },
-        exitTransition = { fadeOut(fadeSpec) },
-        popEnterTransition = { fadeIn(fadeSpec) },
+        exitTransition = { fadeOut(SwiftMotion.TabFadeSpring) },
+        popEnterTransition = { fadeIn(SwiftMotion.TabFadeSpring) },
         popExitTransition = {
-            slideOutHorizontally(exitTween(), targetOffsetX = { (it * initialOffset).toInt() }) +
-                fadeOut(fadeSpec)
+            slideOutHorizontally(
+                animationSpec = SwiftMotion.PushIntSpring,
+                targetOffsetX = { (it * 0.22f).toInt() },
+            ) + fadeOut(SwiftMotion.TabFadeSpring)
         },
         content = content,
     )
@@ -149,12 +169,22 @@ fun NavGraphBuilder.slideInVerticallyComposable(
         arguments = arguments,
         deepLinks = deepLinks,
         enterTransition = {
-            slideInVertically(initialOffsetY = { it }, animationSpec = enterTween()) + fadeIn()
+            slideInVertically(
+                initialOffsetY = { it },
+                animationSpec = SwiftMotion.SheetIntSpring,
+            ) + fadeIn(SwiftMotion.TabFadeSpring)
         },
-        exitTransition = { slideOutVertically() },
-        popEnterTransition = { slideInVertically() },
+        exitTransition = {
+            fadeOut(SwiftMotion.TabFadeSpring)
+        },
+        popEnterTransition = {
+            fadeIn(SwiftMotion.TabFadeSpring)
+        },
         popExitTransition = {
-            slideOutVertically(targetOffsetY = { it }, animationSpec = enterTween()) + fadeOut()
+            slideOutVertically(
+                targetOffsetY = { it },
+                animationSpec = SwiftMotion.SheetIntSpring,
+            ) + fadeOut(SwiftMotion.TabFadeSpring)
         },
         content = content,
     )

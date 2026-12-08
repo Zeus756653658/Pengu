@@ -1,9 +1,13 @@
 package com.devrayan.pengu.ui.page.downloadv2
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -26,24 +30,33 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import java.io.File
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,8 +76,13 @@ import androidx.compose.ui.unit.sp
 import com.devrayan.pengu.R
 import com.devrayan.pengu.database.objects.DownloadedVideoInfo
 import com.devrayan.pengu.ui.common.LocalDarkTheme
+import com.devrayan.pengu.ui.common.booleanState
+import com.devrayan.pengu.ui.common.intState
 import com.devrayan.pengu.util.AUDIO_REGEX
 import com.devrayan.pengu.util.FileUtil.getFileSize
+import com.devrayan.pengu.util.PENGU_GLASS_TRANSPARENCY
+import com.devrayan.pengu.util.PENGU_LIQUID_GLASS_ENABLED
+import com.devrayan.pengu.util.PENGU_UI_STYLE
 import com.devrayan.pengu.util.toFileSizeText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -93,6 +111,7 @@ val SupportedPlatformsList =
  * VidSnap-inspired modern media downloader home hub with vibrant gradient hero banner,
  * quick action video/audio downloader cards, browser & FFmpeg tools, supported platforms, and recent downloads.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VidSnapHomeHub(
     modifier: Modifier = Modifier,
@@ -110,25 +129,63 @@ fun VidSnapHomeHub(
     val clipboardManager = LocalClipboardManager.current
     var inputUrl by remember { mutableStateOf("") }
 
-    val heroGradient =
-        Brush.linearGradient(
-            colors =
-                listOf(
-                    Color(0xFF6366F1), // Vibrant Indigo
-                    Color(0xFFD946EF), // Fuchsia / Purple
-                    Color(0xFFF43F5E), // Rose / Coral
-                )
-        )
+    val glassEnabled by PENGU_LIQUID_GLASS_ENABLED.booleanState
+    val glassTransparency by PENGU_GLASS_TRANSPARENCY.intState
+    val uiStyle by PENGU_UI_STYLE.intState
+    val heroCorner = if (uiStyle == 0) 26.dp else 16.dp
+    val cardCorner = if (uiStyle == 0) 22.dp else 14.dp
+    val glassAlphaTop =
+        if (glassEnabled) (0.04f + (100 - glassTransparency) * 0.0020f).coerceIn(0.05f, 0.28f)
+        else 0.96f
+    val glassAlphaBot =
+        if (glassEnabled) (0.02f + (100 - glassTransparency) * 0.0010f).coerceIn(0.03f, 0.16f)
+        else 0.94f
 
-    val videoCardGradient =
-        Brush.linearGradient(
-            colors = listOf(Color(0xFF4F46E5), Color(0xFF7C3AED))
-        )
+    val glassCardBrush =
+        if (!glassEnabled) {
+            val solidColor = if (isDark) Color(0xFF1C1E26) else Color.White
+            Brush.linearGradient(colors = listOf(solidColor, solidColor))
+        } else if (isDark) {
+            Brush.linearGradient(
+                colors =
+                    listOf(
+                        Color.White.copy(alpha = glassAlphaTop),
+                        Color.White.copy(alpha = glassAlphaBot),
+                        Color.White.copy(alpha = glassAlphaTop * 0.65f),
+                    )
+            )
+        } else {
+            Brush.linearGradient(
+                colors =
+                    listOf(
+                        Color.White.copy(alpha = 0.92f),
+                        Color(0xFFF3F4F8).copy(alpha = 0.88f),
+                    )
+            )
+        }
 
-    val audioCardGradient =
-        Brush.linearGradient(
-            colors = listOf(Color(0xFFF43F5E), Color(0xFFFB923C))
-        )
+    val glassBorderBrush =
+        if (isDark) {
+            Brush.verticalGradient(
+                colors =
+                    listOf(
+                        Color.White.copy(alpha = 0.34f),
+                        Color.White.copy(alpha = 0.10f),
+                    )
+            )
+        } else {
+            Brush.verticalGradient(
+                colors =
+                    listOf(
+                        Color.Black.copy(alpha = 0.10f),
+                        Color.Black.copy(alpha = 0.05f),
+                    )
+            )
+        }
+
+    val glassTextPrimary = if (isDark) Color.White else Color(0xFF111827)
+    val glassTextSecondary = if (isDark) Color.White.copy(alpha = 0.72f) else Color(0xFF4B5563)
+    val glassIconBg = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f)
 
     fun submitUrl() {
         val trimmed = inputUrl.trim()
@@ -138,11 +195,14 @@ fun VidSnapHomeHub(
         } else {
             // Check clipboard
             val clipText = clipboardManager.getText()?.text?.trim()
-            if (!clipText.isNullOrEmpty() && (clipText.startsWith("http://") || clipText.startsWith("https://"))) {
+            if (
+                !clipText.isNullOrEmpty() &&
+                    (clipText.startsWith("http://") || clipText.startsWith("https://"))
+            ) {
                 onDownloadUrl(clipText)
                 Toast.makeText(context, "Pasted link from clipboard", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(context, "Please enter or paste a valid video URL", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Please enter or paste a valid URL", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -219,37 +279,43 @@ fun VidSnapHomeHub(
 
         Spacer(Modifier.height(8.dp))
 
-        // 2. Hero Gradient Card ("Download anything, anytime.")
+        // 2. Hero Apple Liquid Glass Card ("Download anything, anytime.")
         Card(
             modifier =
                 Modifier.fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .shadow(elevation = 8.dp, shape = RoundedCornerShape(24.dp), spotColor = Color(0xFF6366F1)),
-            shape = RoundedCornerShape(24.dp),
+                    .shadow(elevation = 10.dp, shape = RoundedCornerShape(26.dp), spotColor = Color.Black.copy(alpha = 0.35f)),
+            shape = RoundedCornerShape(26.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, glassBorderBrush),
             colors = CardDefaults.cardColors(containerColor = Color.Transparent),
         ) {
             Box(
-                modifier = Modifier.fillMaxWidth().background(heroGradient).padding(20.dp)
+                modifier = Modifier.fillMaxWidth().background(glassCardBrush).padding(20.dp)
             ) {
                 Column {
                     Text(
                         text = "Download anything,\nanytime.",
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = glassTextPrimary,
                         lineHeight = 28.sp,
                     )
 
                     Spacer(Modifier.height(18.dp))
 
-                    // White URL input container
-                    val inputBg = if (isDark) Color(0xFF1E1E22) else Color.White
+                    // Frosted URL input container
+                    val inputBg = if (isDark) Color(0xFF0E0F15).copy(alpha = 0.65f) else Color.White.copy(alpha = 0.90f)
                     val inputTextColor = if (isDark) Color.White else Color(0xFF111827)
                     Row(
                         modifier =
                             Modifier.fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(inputBg)
+                                .border(
+                                    0.8.dp,
+                                    if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f),
+                                    RoundedCornerShape(16.dp),
+                                )
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -265,7 +331,7 @@ fun VidSnapHomeHub(
                         Box(modifier = Modifier.weight(1f)) {
                             if (inputUrl.isEmpty()) {
                                 Text(
-                                    text = "Paste video link here",
+                                    text = "Paste link here",
                                     color = Color(0xFF9CA3AF),
                                     fontSize = 14.sp,
                                 )
@@ -279,7 +345,7 @@ fun VidSnapHomeHub(
                                         color = inputTextColor,
                                         fontSize = 14.sp,
                                     ),
-                                cursorBrush = SolidColor(Color(0xFF7C3AED)),
+                                cursorBrush = SolidColor(glassTextPrimary),
                                 keyboardOptions =
                                     KeyboardOptions(
                                         keyboardType = KeyboardType.Uri,
@@ -290,17 +356,14 @@ fun VidSnapHomeHub(
                             )
                         }
 
-                        // Arrow submit button
+                        // Arrow submit button (Apple Glass)
                         IconButton(
                             onClick = { submitUrl() },
                             modifier =
                                 Modifier.size(34.dp)
                                     .clip(CircleShape)
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(Color(0xFF6366F1), Color(0xFF7C3AED))
-                                        )
-                                    ),
+                                    .background(if (isDark) Color.White.copy(alpha = 0.20f) else Color(0xFF111827))
+                                    .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape),
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
@@ -331,32 +394,34 @@ fun VidSnapHomeHub(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // Video Downloader Card
+                // Video Downloader Card (Apple Liquid Glass)
                 Card(
                     modifier =
                         Modifier.weight(1f)
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(22.dp))
                             .clickable { onVideoDownloadClick() }
-                            .shadow(elevation = 6.dp, shape = RoundedCornerShape(20.dp), spotColor = Color(0xFF6366F1)),
-                    shape = RoundedCornerShape(20.dp),
+                            .shadow(elevation = 6.dp, shape = RoundedCornerShape(22.dp), spotColor = Color.Black.copy(alpha = 0.25f)),
+                    shape = RoundedCornerShape(22.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, glassBorderBrush),
                     colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                 ) {
                     Box(
-                        modifier = Modifier.fillMaxWidth().background(videoCardGradient).padding(16.dp)
+                        modifier = Modifier.fillMaxWidth().background(glassCardBrush).padding(16.dp)
                     ) {
                         Column {
                             Box(
                                 modifier =
                                     Modifier.size(42.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.22f)),
+                                        .background(glassIconBg)
+                                        .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Videocam,
                                     contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp),
+                                    tint = glassTextPrimary,
+                                    modifier = Modifier.size(22.dp),
                                 )
                             }
 
@@ -366,7 +431,7 @@ fun VidSnapHomeHub(
                                 text = "Video\nDownloader",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = glassTextPrimary,
                                 lineHeight = 20.sp,
                             )
 
@@ -376,38 +441,40 @@ fun VidSnapHomeHub(
                                 text = "MP4 • up to 4K",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Color.White.copy(alpha = 0.85f),
+                                color = glassTextSecondary,
                             )
                         }
                     }
                 }
 
-                // MP3 Downloader Card
+                // MP3 Downloader Card (Apple Liquid Glass)
                 Card(
                     modifier =
                         Modifier.weight(1f)
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(22.dp))
                             .clickable { onAudioDownloadClick() }
-                            .shadow(elevation = 6.dp, shape = RoundedCornerShape(20.dp), spotColor = Color(0xFFF43F5E)),
-                    shape = RoundedCornerShape(20.dp),
+                            .shadow(elevation = 6.dp, shape = RoundedCornerShape(22.dp), spotColor = Color.Black.copy(alpha = 0.25f)),
+                    shape = RoundedCornerShape(22.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, glassBorderBrush),
                     colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                 ) {
                     Box(
-                        modifier = Modifier.fillMaxWidth().background(audioCardGradient).padding(16.dp)
+                        modifier = Modifier.fillMaxWidth().background(glassCardBrush).padding(16.dp)
                     ) {
                         Column {
                             Box(
                                 modifier =
                                     Modifier.size(42.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.22f)),
+                                        .background(glassIconBg)
+                                        .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.MusicNote,
                                     contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp),
+                                    tint = glassTextPrimary,
+                                    modifier = Modifier.size(22.dp),
                                 )
                             }
 
@@ -417,7 +484,7 @@ fun VidSnapHomeHub(
                                 text = "MP3\nDownloader",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = glassTextPrimary,
                                 lineHeight = 20.sp,
                             )
 
@@ -427,7 +494,7 @@ fun VidSnapHomeHub(
                                 text = "Audio • 320 kbps",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Color.White.copy(alpha = 0.85f),
+                                color = glassTextSecondary,
                             )
                         }
                     }
@@ -527,8 +594,7 @@ fun VidSnapHomeHub(
                             value = withContext(Dispatchers.IO) { item.videoPath.getFileSize() }
                         }
                     val ext = item.videoPath.substringAfterLast('.', "").uppercase()
-                    val badgeGradient =
-                        if (isAudio) audioCardGradient else videoCardGradient
+                    val badgeGradient = glassCardBrush
 
                     Surface(
                         shape = RoundedCornerShape(16.dp),

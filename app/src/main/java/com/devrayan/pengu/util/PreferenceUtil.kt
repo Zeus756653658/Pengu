@@ -122,9 +122,25 @@ const val STATS_TOOL_OPS = "stats_tool_ops"
 
 const val PENGU_PLAYER_STYLE = "pengu_player_style"
 const val PENGU_SLIDER_STYLE = "pengu_slider_style"
+const val PENGU_UI_STYLE = "pengu_ui_style" // 0 = Apple Style, 1 = Android Style
+const val PENGU_LIQUID_GLASS_ENABLED = "pengu_liquid_glass_enabled"
+const val PENGU_GLASS_TRANSPARENCY = "pengu_glass_transparency"
+const val PENGU_GLASS_BLUR = "pengu_glass_blur"
+const val PENGU_GLASS_REFRACTION = "pengu_glass_refraction"
+const val PENGU_WAVY_PLAY_PAUSE = "pengu_wavy_play_pause"
+const val PENGU_SWIPE_TO_CHANGE_SONG = "pengu_swipe_to_change_song"
+const val PENGU_ALBUM_ART_RECOLOR = "pengu_album_art_recolor"
+const val PENGU_CROP_ALBUM_ART = "pengu_crop_album_art"
+const val PENGU_ALBUM_CANVAS = "pengu_album_canvas"
+const val PENGU_APP_FONT = "pengu_app_font"
+const val PENGU_CUSTOM_FONT_PATH = "pengu_custom_font_path"
+const val PENGU_CUSTOM_FONT_NAME = "pengu_custom_font_name"
+const val PENGU_HIGH_REFRESH_RATE = "pengu_high_refresh_rate"
+const val PENGU_SWIFT_ANIMATIONS = "pengu_swift_animations"
 const val PENGU_EQ_ENABLED = "pengu_eq_enabled"
 const val PENGU_EQ_PRESET = "pengu_eq_preset"
 const val PENGU_BASS_STRENGTH = "pengu_bass_strength"
+const val PENGU_MUSIC_PLAYLISTS = "pengu_music_playlists"
 const val RATE_STARRED_OR_DISMISSED = "rate_starred_or_dismissed"
 const val RATE_PROMPT_HISTORY = "rate_prompt_history"
 
@@ -233,6 +249,8 @@ private val StringPreferenceDefaults =
         BETA_ENROLLMENT_TYPE to "none",
         BETA_ENROLLMENT_STATUS to "not_enrolled",
         BETA_SERVER_URL to DEFAULT_BETA_SERVER_URL,
+        PENGU_CUSTOM_FONT_PATH to "",
+        PENGU_CUSTOM_FONT_NAME to "",
     )
 
 private val BooleanPreferenceDefaults =
@@ -247,6 +265,14 @@ private val BooleanPreferenceDefaults =
         USE_CUSTOM_AUDIO_PRESET to false,
         CLEAN_FILENAMES to true,
         PENGU_EQ_ENABLED to false,
+        PENGU_LIQUID_GLASS_ENABLED to true,
+        PENGU_WAVY_PLAY_PAUSE to true,
+        PENGU_SWIPE_TO_CHANGE_SONG to true,
+        PENGU_ALBUM_ART_RECOLOR to false,
+        PENGU_CROP_ALBUM_ART to true,
+        PENGU_ALBUM_CANVAS to false,
+        PENGU_HIGH_REFRESH_RATE to true,
+        PENGU_SWIFT_ANIMATIONS to true,
         RATE_STARRED_OR_DISMISSED to false,
         NOTIFICATION_PERMISSION_ASKED to false,
         STORAGE_PERMISSION_ASKED to false,
@@ -264,7 +290,12 @@ private val IntPreferenceDefaults =
         VIDEO_QUALITY to NOT_SPECIFIED,
         VIDEO_FORMAT to FORMAT_QUALITY,
         PENGU_PLAYER_STYLE to 0,
-        PENGU_SLIDER_STYLE to 0,
+        PENGU_SLIDER_STYLE to 1,
+        PENGU_UI_STYLE to 0,
+        PENGU_GLASS_TRANSPARENCY to 72,
+        PENGU_GLASS_BLUR to 4,
+        PENGU_GLASS_REFRACTION to 20,
+        PENGU_APP_FONT to 0,
         PENGU_EQ_PRESET to 0,
         PENGU_BASS_STRENGTH to 0,
         PENGU_GLASS_STYLE to 0,

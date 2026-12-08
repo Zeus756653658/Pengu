@@ -173,8 +173,8 @@ fun UpdatePage(
                 }
                 item {
                     PreferenceItem(
-                        title = "Changelog & 1.3.0 Plan",
-                        description = "View bundled release notes, fixes & upcoming 1.3.0 roadmap",
+                        title = "Changelog",
+                        description = "View latest release notes & changelogs",
                         icon = Icons.Outlined.NewReleases,
                     ) {
                         onOpenChangelog()

@@ -109,17 +109,47 @@ object PenguAudioManager {
         runCatching { player?.setDisplay(null) }
     }
 
+    fun playCustomPlaylist(tracks: List<DownloadedVideoInfo>, startIndex: Int = 0) {
+        if (tracks.isEmpty()) return
+        val safeIdx = startIndex.coerceIn(0, tracks.lastIndex)
+        _state.update { it.copy(queue = tracks, queueIndex = safeIdx) }
+        loadAndPlay(tracks[safeIdx], preserveQueue = true)
+    }
+
+    fun playNext(track: DownloadedVideoInfo) {
+        _state.update { current ->
+            val q = current.queue.toMutableList()
+            if (q.isEmpty()) {
+                return@update current.copy(queue = listOf(track), queueIndex = 0)
+            }
+            val insertIdx = (current.queueIndex + 1).coerceIn(0, q.size)
+            q.add(insertIdx, track)
+            current.copy(queue = q)
+        }
+    }
+
+    fun addToQueue(track: DownloadedVideoInfo) {
+        _state.update { current ->
+            val q = current.queue + track
+            current.copy(queue = q)
+        }
+    }
+
     fun loadAndPlay(info: DownloadedVideoInfo, preserveQueue: Boolean = false) {
         val current = _state.value
-        val file = File(info.videoPath)
-        if (!file.exists()) {
+        val isRemoteStream =
+            info.videoPath.startsWith("http://", ignoreCase = true) ||
+                info.videoPath.startsWith("https://", ignoreCase = true)
+        val file = if (!isRemoteStream) File(info.videoPath) else null
+        if (file != null && !file.exists()) {
             _state.update {
                 it.copy(mediaInfo = info, fileNotFound = true, isPlaying = false, isPrepared = false)
             }
             return
         }
 
-        val isAudio = info.videoPath.lowercase().contains(Regex(AUDIO_REGEX))
+        val isAudio =
+            isRemoteStream || info.videoPath.lowercase().contains(Regex(AUDIO_REGEX))
         if (current.mediaInfo?.id == info.id && current.mediaInfo.videoPath == info.videoPath && current.isPrepared) {
             if (!isAudio) {
                 activeSurface?.let { runCatching { player?.setDisplay(it) } }
@@ -127,7 +157,8 @@ object PenguAudioManager {
             return
         }
 
-        val initialCodec = file.extension.uppercase().ifBlank { "AUDIO" }
+        val initialCodec =
+            if (isRemoteStream) "STREAM" else file?.extension?.uppercase()?.ifBlank { "AUDIO" } ?: "AUDIO"
         val existingIdx =
             if (preserveQueue && isAudio) {
                 current.queue.indexOfFirst { it.id == info.id && it.videoPath == info.videoPath }
@@ -173,7 +204,7 @@ object PenguAudioManager {
             if (!isAudio) {
                 activeSurface?.let { mp.setDisplay(it) }
             }
-            mp.setDataSource(file.absolutePath)
+            mp.setDataSource(if (isRemoteStream) info.videoPath else file!!.absolutePath)
             mp.setOnPreparedListener { prepared ->
                 val dur = prepared.duration.coerceAtLeast(1)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && _state.value.playbackSpeed != 1f) {
@@ -288,25 +319,30 @@ object PenguAudioManager {
                     }
                 }
 
-                // Read embedded artwork, artist, album, and real bitrate
-                val retriever = MediaMetadataRetriever()
+                // Read embedded artwork, artist, album, and real bitrate (skip for remote streams)
+                val isRemote =
+                    info.videoPath.startsWith("http://", ignoreCase = true) ||
+                        info.videoPath.startsWith("https://", ignoreCase = true)
                 var art: ByteArray? = null
                 var artist = ""
                 var album = ""
                 var bitrateKbps = 0
                 var durSec = 0
-                try {
-                    retriever.setDataSource(info.videoPath)
-                    art = retriever.embeddedPicture
-                    artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty().trim()
-                    album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty().trim()
-                    val brBps = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0
-                    bitrateKbps = if (brBps > 0) brBps / 1000 else 0
-                    val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                    durSec = (durMs / 1000L).toInt()
-                } catch (_: Exception) {
-                } finally {
-                    runCatching { retriever.release() }
+                if (!isRemote) {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(info.videoPath)
+                        art = retriever.embeddedPicture
+                        artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty().trim()
+                        album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty().trim()
+                        val brBps = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0
+                        bitrateKbps = if (brBps > 0) brBps / 1000 else 0
+                        val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                        durSec = (durMs / 1000L).toInt()
+                    } catch (_: Exception) {
+                    } finally {
+                        runCatching { retriever.release() }
+                    }
                 }
 
                 val cleanArtist =

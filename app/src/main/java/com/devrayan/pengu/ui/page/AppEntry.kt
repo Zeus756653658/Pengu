@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,10 +53,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -84,10 +90,16 @@ import com.devrayan.pengu.ui.common.Route
 import com.devrayan.pengu.ui.common.animatedComposable
 import com.devrayan.pengu.ui.common.animatedComposableVariant
 import com.devrayan.pengu.ui.common.arg
+import com.devrayan.pengu.ui.common.booleanState
 import com.devrayan.pengu.ui.common.id
 import com.devrayan.pengu.ui.common.slideInVerticallyComposable
+import com.devrayan.pengu.ui.common.swiftTabComposable
+import com.devrayan.pengu.ui.component.BackdropCaptureState
+import com.devrayan.pengu.ui.component.LocalBackdropCapture
 import com.devrayan.pengu.ui.component.PenguBottomBar
+import com.devrayan.pengu.ui.component.SwiftMotion
 import com.devrayan.pengu.ui.component.liquidGlass
+import com.devrayan.pengu.ui.component.swiftEdgeSwipeBack
 import com.devrayan.pengu.ui.page.browser.BrowserPage
 import com.devrayan.pengu.ui.page.command.TaskListPage
 import com.devrayan.pengu.ui.page.command.TaskLogPage
@@ -116,10 +128,11 @@ import com.devrayan.pengu.ui.page.settings.network.CookiesViewModel
 import com.devrayan.pengu.ui.page.settings.network.NetworkPreferences
 import com.devrayan.pengu.ui.page.settings.network.WebViewPage
 import com.devrayan.pengu.ui.page.settings.troubleshooting.TroubleShootingPage
-import com.devrayan.pengu.ui.page.tools.MediaToolsPage
 import com.devrayan.pengu.ui.page.videolist.VideoListPage
 import com.devrayan.pengu.util.DatabaseUtil
 import com.devrayan.pengu.util.FileUtil
+import com.devrayan.pengu.util.PENGU_LIQUID_GLASS_ENABLED
+import com.devrayan.pengu.util.PENGU_SWIFT_ANIMATIONS
 import com.devrayan.pengu.util.findURLsFromString
 import com.devrayan.pengu.util.makeToast
 import java.io.File
@@ -277,13 +290,45 @@ fun AppEntry(
                 )
             },
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                NavHost(
-                    modifier = Modifier.fillMaxSize().align(Alignment.Center),
-                    navController = navController,
-                    startDestination = Route.HOME,
-                ) {
-                        animatedComposable(Route.HOME) {
+            val glassEnabled by PENGU_LIQUID_GLASS_ENABLED.booleanState
+            val swiftAnimations by PENGU_SWIFT_ANIMATIONS.booleanState
+            val shouldRecordBackdrop =
+                glassEnabled &&
+                    currentRoute in TopDestinations &&
+                    windowWidth == WindowWidthSizeClass.Compact &&
+                    !(currentRoute == Route.DOWNLOADS && isDownloadsSelecting)
+            val backdropLayer = rememberGraphicsLayer()
+            val backdropCapture = remember(backdropLayer) { BackdropCaptureState(backdropLayer) }
+            CompositionLocalProvider(LocalBackdropCapture provides backdropCapture) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    NavHost(
+                        modifier =
+                            Modifier.fillMaxSize()
+                                .align(Alignment.Center)
+                                .swiftEdgeSwipeBack(
+                                    enabled =
+                                        swiftAnimations &&
+                                            currentRoute !in TopDestinations &&
+                                            navController.previousBackStackEntry != null,
+                                    onBack = onNavigateBack,
+                                )
+                                .onGloballyPositioned { coords ->
+                                    if (shouldRecordBackdrop) {
+                                        backdropCapture.originInRoot = coords.positionInRoot()
+                                    }
+                                }
+                                .drawWithContent {
+                                    if (shouldRecordBackdrop) {
+                                        backdropLayer.record { this@drawWithContent.drawContent() }
+                                        drawLayer(backdropLayer)
+                                    } else {
+                                        drawContent()
+                                    }
+                                },
+                        navController = navController,
+                        startDestination = Route.HOME,
+                    ) {
+                        swiftTabComposable(Route.HOME) {
                             DownloadPageV2(
                                 dialogViewModel = dialogViewModel,
                                 onMenuOpen = {
@@ -306,7 +351,7 @@ fun AppEntry(
                                 },
                             )
                         }
-                        animatedComposable(Route.DOWNLOAD_QUEUE) {
+                        swiftTabComposable(Route.DOWNLOAD_QUEUE) {
                             ProgressPage(
                                 onOpenCompletedFile = openPathInPlayerOrExternal,
                                 onNavigateHome = {
@@ -317,7 +362,7 @@ fun AppEntry(
                                 },
                             )
                         }
-                        animatedComposable(Route.DOWNLOADS) {
+                        swiftTabComposable(Route.DOWNLOADS) {
                             VideoListPage(
                                 onOpenPlayer = { id ->
                                     navController.navigate(Route.PLAYER id id) {
@@ -328,21 +373,12 @@ fun AppEntry(
                                 onNavigateBack = onNavigateBack,
                             )
                         }
-                        animatedComposable(Route.MUSIC) {
+                        swiftTabComposable(Route.MUSIC) {
                             MusicLibraryPage(
                                 onOpenPlayer = { id ->
                                     navController.navigate(Route.PLAYER id id) {
                                         launchSingleTop = true
                                     }
-                                },
-                                onOpenRingtoneMaker = { filePath ->
-                                    val target =
-                                        if (filePath.isNotBlank()) {
-                                            "${Route.TOOLS}?${Route.TOOLS_TAB}=0&${Route.TOOLS_PATH}=${Uri.encode(filePath)}"
-                                        } else {
-                                            Route.TOOLS
-                                        }
-                                    navController.navigate(target) { launchSingleTop = true }
                                 },
                                 onNavigateToDownloads = {
                                     navController.navigate(Route.DOWNLOADS) {
@@ -360,15 +396,7 @@ fun AppEntry(
                             MediaPlayerPage(
                                 mediaId = entry.arguments?.getInt(Route.MEDIA_ID) ?: -1,
                                 onNavigateBack = onNavigateBack,
-                                onOpenTools = { filePath ->
-                                    val target =
-                                        if (filePath.isNotBlank()) {
-                                            "${Route.TOOLS}?${Route.TOOLS_TAB}=1&${Route.TOOLS_PATH}=${Uri.encode(filePath)}"
-                                        } else {
-                                            Route.TOOLS
-                                        }
-                                    navController.navigate(target) { launchSingleTop = true }
-                                },
+                                onOpenTools = {},
                             )
                         }
                         animatedComposable(
@@ -399,32 +427,6 @@ fun AppEntry(
                                         DownloadDialogViewModel.Action.ShowSheet(listOf(url))
                                     )
                                 },
-                            )
-                        }
-                        animatedComposableVariant(
-                            route =
-                                "${Route.TOOLS}?${Route.TOOLS_TAB}={${Route.TOOLS_TAB}}&${Route.TOOLS_PATH}={${Route.TOOLS_PATH}}",
-                            arguments =
-                                listOf(
-                                    navArgument(Route.TOOLS_TAB) {
-                                        type = NavType.IntType
-                                        defaultValue = 0
-                                    },
-                                    navArgument(Route.TOOLS_PATH) {
-                                        type = NavType.StringType
-                                        defaultValue = ""
-                                    },
-                                ),
-                        ) { entry ->
-                            val tab = entry.arguments?.getInt(Route.TOOLS_TAB) ?: 0
-                            val rawPath = entry.arguments?.getString(Route.TOOLS_PATH).orEmpty()
-                            val decodedPath =
-                                if (rawPath.isNotBlank()) Uri.decode(rawPath) else ""
-                            MediaToolsPage(
-                                initialTab = tab,
-                                initialFilePath = decodedPath,
-                                onNavigateBack = onNavigateBack,
-                                onOpenDownloadedFile = openPathInPlayerOrExternal,
                             )
                         }
                         animatedComposableVariant(Route.TASK_LIST) {
@@ -460,6 +462,15 @@ fun AppEntry(
                     }
                     var pendingClipUrl by remember { mutableStateOf<String?>(null) }
 
+                    var cachedMiniState by remember {
+                        mutableStateOf<com.devrayan.pengu.util.PenguAudioManager.PlaybackState?>(null)
+                    }
+                    LaunchedEffect(playbackState) {
+                        if (playbackState.mediaInfo != null && playbackState.isAudioOnly) {
+                            cachedMiniState = playbackState
+                        }
+                    }
+
                     val showMiniPlayer =
                         !showSplash &&
                             !showClipboardBanner &&
@@ -475,12 +486,31 @@ fun AppEntry(
                     ) {
                         AnimatedVisibility(
                             visible = showMiniPlayer,
-                            enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
-                            exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
+                            enter =
+                                slideInVertically(
+                                    initialOffsetY = { it },
+                                    animationSpec =
+                                        spring(
+                                            dampingRatio = 0.84f,
+                                            stiffness = Spring.StiffnessMediumLow,
+                                        ),
+                                ) + fadeIn(animationSpec = tween(220)),
+                            exit =
+                                slideOutVertically(
+                                    targetOffsetY = { it + it / 2 },
+                                    animationSpec =
+                                        tween(
+                                            durationMillis = 260,
+                                            easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                                        ),
+                                ) + fadeOut(animationSpec = tween(200)),
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         ) {
+                            val renderState =
+                                if (playbackState.mediaInfo != null) playbackState
+                                else cachedMiniState ?: playbackState
                             com.devrayan.pengu.ui.component.PenguMiniPlayerBar(
-                                state = playbackState,
+                                state = renderState,
                                 isDark = isDark,
                                 onOpenPlayer = { id ->
                                     navController.navigate(Route.PLAYER id id) {
@@ -551,8 +581,16 @@ fun AppEntry(
                                 !(currentRoute == Route.DOWNLOADS && isDownloadsSelecting)
                         AnimatedVisibility(
                             visible = showBottomPill,
-                            enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
-                            exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
+                            enter =
+                                slideInVertically(
+                                    initialOffsetY = { it / 2 },
+                                    animationSpec = SwiftMotion.SheetIntSpring,
+                                ) + fadeIn(SwiftMotion.TabFadeSpring),
+                            exit =
+                                slideOutVertically(
+                                    targetOffsetY = { it / 2 },
+                                    animationSpec = SwiftMotion.SheetIntSpring,
+                                ) + fadeOut(SwiftMotion.TabFadeSpring),
                         ) {
                             PenguBottomBar(
                                 currentRoute = currentRoute,
@@ -614,6 +652,7 @@ fun AppEntry(
                         )
                     }
                 }
+            }
         }
 
         PenguSplashOverlay(
@@ -811,7 +850,7 @@ fun NavGraphBuilder.settingsGraph(
         animatedComposable(Route.DOWNLOAD_DIRECTORY) {
             DownloadDirectoryPreferences(onNavigateBack)
         }
-        animatedComposable(Route.SETTINGS_PAGE) {
+        swiftTabComposable(Route.SETTINGS_PAGE) {
             SettingsPage(onNavigateBack = onNavigateBack, onNavigateTo = onNavigateTo)
         }
         animatedComposable(Route.GENERAL_DOWNLOAD_PREFERENCES) {

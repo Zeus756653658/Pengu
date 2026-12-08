@@ -124,8 +124,8 @@ fun AboutPage(
                 }
                 item {
                     PreferenceItem(
-                        title = "Changelog & 1.3.0 Plan",
-                        description = "View v1.2.0 notes, compare table & upcoming 1.3.0 plan",
+                        title = "Changelog",
+                        description = "View latest release notes & changelogs",
                         icon = Icons.Outlined.NewReleases,
                     ) {
                         onNavigateToChangelogPage()

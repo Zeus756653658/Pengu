@@ -125,12 +125,34 @@ object DownloadUtil {
             }
         }
 
+    private fun YoutubeDLRequest.applyYoutubeExtractorAndRuntime(
+        url: String,
+        playerClientProfile: String?,
+        skipTranslatedSubs: Boolean,
+        jsRuntime: YoutubeExtractorHelper.JsRuntimeInfo?,
+    ): YoutubeDLRequest =
+        apply {
+            addOption("--no-cache-dir")
+            if (jsRuntime != null) {
+                addOption("--js-runtimes", "${jsRuntime.name}:${jsRuntime.executablePath}")
+            }
+            if (YoutubeExtractorHelper.isYouTubeUrl(url)) {
+                YoutubeExtractorHelper.buildYoutubeExtractorArgs(
+                    playerClients = playerClientProfile,
+                    skipTranslatedSubs = skipTranslatedSubs,
+                )?.let { addOption("--extractor-args", it) }
+            } else if (skipTranslatedSubs) {
+                addOption("--extractor-args", "youtube:skip=translated_subs")
+            }
+        }
+
     @CheckResult
     private fun getVideoInfo(
         request: YoutubeDLRequest,
         taskKey: String? = null,
     ): Result<VideoInfo> =
         request.runCatching {
+            App.ensureYtDlpReady(context)
             val response: YoutubeDLResponse =
                 YoutubeDL.getInstance().execute(request, taskKey, null)
             jsonFormat.decodeFromString(response.out)
@@ -148,39 +170,65 @@ object DownloadUtil {
             targetUrl = url,
             initialForceIpv4 = preferences.forceIpv4,
         ) { forceIpv4Fallback ->
-            with(preferences) {
-                val request =
-                    YoutubeDLRequest(url).apply {
-                        addOption("-o", BASENAME)
-                        if (restrictFilenames) {
-                            addOption("--restrict-filenames")
-                        }
-                        if (extractAudio) {
-                            addOption("-x")
-                        }
-                        applyFormatSorter(this@with, toFormatSorter())
-                        if (cookies) {
-                            enableCookies(userAgentString)
-                        }
-                        applyNetworkOptions(this@with, forceIpv4Fallback)
-                        if (autoSubtitle) {
-                            addOption("--write-auto-subs")
-                            if (!autoTranslatedSubtitles) {
-                                addOption("--extractor-args", "youtube:skip=translated_subs")
+            App.ensureYtDlpReady(context)
+            val jsRuntime =
+                YoutubeExtractorHelper.detectAvailableJsRuntime(context.applicationInfo.nativeLibraryDir)
+            val clientProfiles: List<String?> =
+                if (YoutubeExtractorHelper.isYouTubeUrl(url)) {
+                    YoutubeExtractorHelper.youtubeClientFallbackOrder(jsRuntime != null)
+                } else {
+                    listOf(null)
+                }
+
+            var lastResult: Result<VideoInfo> =
+                Result.failure(Throwable(context.getString(R.string.fetch_info_error_msg)))
+            for (clientProfile in clientProfiles) {
+                val attemptResult =
+                    with(preferences) {
+                        val request =
+                            YoutubeDLRequest(url).apply {
+                                addOption("-o", BASENAME)
+                                if (restrictFilenames) {
+                                    addOption("--restrict-filenames")
+                                }
+                                if (extractAudio) {
+                                    addOption("-x")
+                                }
+                                applyFormatSorter(this@with, toFormatSorter())
+                                if (cookies) {
+                                    enableCookies(userAgentString)
+                                }
+                                applyNetworkOptions(this@with, forceIpv4Fallback)
+                                if (autoSubtitle) {
+                                    addOption("--write-auto-subs")
+                                }
+                                applyYoutubeExtractorAndRuntime(
+                                    url = url,
+                                    playerClientProfile = clientProfile,
+                                    skipTranslatedSubs = autoSubtitle && !autoTranslatedSubtitles,
+                                    jsRuntime = jsRuntime,
+                                )
+                                if (playlistIndex != null) {
+                                    addOption("--playlist-items", playlistIndex)
+                                    addOption("--dump-json")
+                                } else {
+                                    addOption("--dump-single-json")
+                                }
+                                addOption("-R", "3")
+                                addOption("--no-playlist")
+                                addOption("--socket-timeout", "15")
                             }
-                        }
-                        if (playlistIndex != null) {
-                            addOption("--playlist-items", playlistIndex)
-                            addOption("--dump-json")
-                        } else {
-                            addOption("--dump-single-json")
-                        }
-                        addOption("-R", "3")
-                        addOption("--no-playlist")
-                        addOption("--socket-timeout", "15")
+                        getVideoInfo(request, taskKey)
                     }
-                getVideoInfo(request, taskKey)
+                lastResult = attemptResult
+                if (attemptResult.isSuccess) return@executeWithNetworkRetry attemptResult
+                val err = attemptResult.exceptionOrNull() ?: break
+                if (err is YoutubeDL.CanceledException || !YoutubeExtractorHelper.isChallengeOrFormatFailure(err)) {
+                    return@executeWithNetworkRetry attemptResult
+                }
+                Log.w(TAG, "fetchVideoInfoFromUrl: client=$clientProfile failed (${err.message}), trying fallback")
             }
+            lastResult
         }
 
     @Serializable
@@ -581,9 +629,6 @@ object DownloadUtil {
 
                     if (autoSubtitle) {
                         addOption("--write-auto-subs")
-                        if (!autoTranslatedSubtitles) {
-                            addOption("--extractor-args", "youtube:skip=translated_subs")
-                        }
                     }
                     subtitleLanguage
                         .takeIf { it.isNotEmpty() }
@@ -596,12 +641,11 @@ object DownloadUtil {
                         else -> {}
                     }
                 }
-                if (formatIdString.isNotEmpty()) {
-                    addOption("-f", formatIdString)
-                    if (mergeAudioStream) {
-                        addOption("--audio-multistreams")
-                    }
-                } else if (convertAudio) {
+                addOption("-f", YoutubeExtractorHelper.buildAudioFormatSelector(formatIdString))
+                if (formatIdString.isNotEmpty() && mergeAudioStream) {
+                    addOption("--audio-multistreams")
+                }
+                if (convertAudio) {
                     when (audioConvertFormat) {
                         CONVERT_MP3 -> {
                             addOption("--audio-format", "mp3")
@@ -681,6 +725,9 @@ object DownloadUtil {
         if (videoInfo == null)
             return Result.failure(Throwable(context.getString(R.string.fetch_info_error_msg)))
 
+        App.ensureYtDlpReady(context)
+        val jsRuntime =
+            YoutubeExtractorHelper.detectAvailableJsRuntime(context.applicationInfo.nativeLibraryDir)
         with(downloadPreferences) {
             val url =
                 playlistUrl.ifEmpty {
@@ -690,14 +737,21 @@ object DownloadUtil {
                             Throwable(context.getString(R.string.fetch_info_error_msg))
                         )
                 }
-            val request = YoutubeDLRequest(url)
-            val pathBuilder = StringBuilder()
-            val outputBuilder = StringBuilder()
+            val clientProfiles: List<String?> =
+                if (YoutubeExtractorHelper.isYouTubeUrl(url)) {
+                    YoutubeExtractorHelper.youtubeClientFallbackOrder(jsRuntime != null)
+                } else {
+                    listOf(null)
+                }
 
-            request
-                .apply {
+            var lastFailure: Throwable? = null
+            for (clientProfile in clientProfiles) {
+                val request = YoutubeDLRequest(url)
+                val pathBuilder = StringBuilder()
+                val outputBuilder = StringBuilder()
+
+                request.apply {
                     addOption("--no-mtime")
-                    //                addOption("-v")
                     if (cookies) {
                         enableCookies(userAgentString)
                     }
@@ -707,6 +761,12 @@ object DownloadUtil {
                     addOption("--socket-timeout", "15")
                     addOption("-R", "3")
                     applyNetworkOptions(this@with, forceIpv4Fallback = false)
+                    applyYoutubeExtractorAndRuntime(
+                        url = url,
+                        playerClientProfile = clientProfile,
+                        skipTranslatedSubs = downloadSubtitle && autoSubtitle && !autoTranslatedSubtitles,
+                        jsRuntime = jsRuntime,
+                    )
                     if (debug) {
                         addOption("-v")
                     }
@@ -806,30 +866,40 @@ object DownloadUtil {
 
                     for (s in request.buildCommand()) Log.d(TAG, s)
                 }
-                .runCatching {
-                    YoutubeDL.getInstance()
-                        .execute(request = this, processId = taskId, callback = progressCallback)
+                val execResult =
+                    request.runCatching {
+                        YoutubeDL.getInstance()
+                            .execute(request = this, processId = taskId, callback = progressCallback)
+                    }
+                if (execResult.isSuccess) {
+                    return onFinishDownloading(
+                        preferences = this,
+                        videoInfo = videoInfo,
+                        downloadPath = pathBuilder.toString(),
+                        sdcardUri = sdcardUri,
+                    )
                 }
-                .onFailure { th ->
-                    return if (
-                        sponsorBlock &&
-                            th.message?.contains("Unable to communicate with SponsorBlock API") ==
-                                true
-                    ) {
-                        th.printStackTrace()
-                        onFinishDownloading(
-                            preferences = this,
-                            videoInfo = videoInfo,
-                            downloadPath = pathBuilder.toString(),
-                            sdcardUri = sdcardUri,
-                        )
-                    } else Result.failure(th)
+                val th = execResult.exceptionOrNull()!!
+                if (
+                    sponsorBlock &&
+                        th.message?.contains("Unable to communicate with SponsorBlock API") == true
+                ) {
+                    th.printStackTrace()
+                    return onFinishDownloading(
+                        preferences = this,
+                        videoInfo = videoInfo,
+                        downloadPath = pathBuilder.toString(),
+                        sdcardUri = sdcardUri,
+                    )
                 }
-            return onFinishDownloading(
-                preferences = this,
-                videoInfo = videoInfo,
-                downloadPath = pathBuilder.toString(),
-                sdcardUri = sdcardUri,
+                lastFailure = th
+                if (th is YoutubeDL.CanceledException || !YoutubeExtractorHelper.isChallengeOrFormatFailure(th)) {
+                    return Result.failure(th)
+                }
+                Log.w(TAG, "downloadVideo: client=$clientProfile failed (${th.message}), trying fallback")
+            }
+            return Result.failure(
+                lastFailure ?: Throwable(context.getString(R.string.fetch_info_error_msg))
             )
         }
     }
@@ -854,14 +924,22 @@ object DownloadUtil {
                         sdcardUri = sdcardUri,
                         tempPath = context.getSdcardTempDir(videoInfo.id),
                     )
-                    .onSuccess {
+                    .onSuccess { rawPaths ->
+                        val validPaths = YoutubeExtractorHelper.filterValidMediaPaths(rawPaths)
                         if (privateMode) {
                             return Result.success(emptyList())
-                        } else if (splitByChapter) {
-                            insertSplitChapterIntoHistory(videoInfo, it)
-                        } else {
-                            insertInfoIntoDownloadHistory(videoInfo, it)
                         }
+                        if (validPaths.isEmpty()) {
+                            return Result.failure(
+                                YoutubeDLException("No valid audio/video file was produced.")
+                            )
+                        }
+                        if (splitByChapter) {
+                            insertSplitChapterIntoHistory(videoInfo, validPaths)
+                        } else {
+                            insertInfoIntoDownloadHistory(videoInfo, validPaths)
+                        }
+                        return Result.success(validPaths)
                     }
             } else {
                 FileUtil.scanFileToMediaLibraryPostDownload(
@@ -869,15 +947,21 @@ object DownloadUtil {
                         downloadDir = downloadPath,
                     )
                     .run {
+                        val validPaths = YoutubeExtractorHelper.filterValidMediaPaths(this)
                         if (privateMode) Result.success(emptyList())
-                        else
+                        else if (validPaths.isEmpty()) {
+                            Result.failure(
+                                YoutubeDLException("No valid audio/video file was produced.")
+                            )
+                        } else {
                             Result.success(
                                 if (splitByChapter) {
-                                    insertSplitChapterIntoHistory(videoInfo, this)
+                                    insertSplitChapterIntoHistory(videoInfo, validPaths)
                                 } else {
-                                    insertInfoIntoDownloadHistory(videoInfo, this)
+                                    insertInfoIntoDownloadHistory(videoInfo, validPaths)
                                 }
                             )
+                        }
                     }
             }
         }

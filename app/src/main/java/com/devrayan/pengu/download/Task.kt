@@ -18,6 +18,7 @@ private val TypeInfo.id: String
             is TypeInfo.CustomCommand -> "${template.id}_${template.name}"
             is TypeInfo.Playlist -> "$index"
             TypeInfo.URL -> ""
+            is TypeInfo.DirectFile -> "file_${displayName.hashCode()}"
         }
 
 private fun makeId(url: String, type: TypeInfo, preferences: DownloadUtil.DownloadPreferences): String =
@@ -45,6 +46,8 @@ data class Task(
         @Serializable data class CustomCommand(val template: CommandTemplate) : TypeInfo
 
         @Serializable data object URL : TypeInfo
+
+        @Serializable data class DirectFile(val displayName: String = "File Download") : TypeInfo
     }
 
     @Serializable

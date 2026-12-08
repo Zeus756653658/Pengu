@@ -88,6 +88,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -937,6 +939,11 @@ fun BetaReleaseDetailsPage(
             }
         }
 
+    var showRollbackDialog by remember { mutableStateOf(false) }
+    var savedRollbackPath by remember { mutableStateOf<String?>(null) }
+    var rollbackSaveError by remember { mutableStateOf<String?>(null) }
+    val rollbackScope = rememberCoroutineScope()
+
     val confirmInstallApk: () -> Unit = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             if (context.packageManager.canRequestPackageInstalls()) {
@@ -1053,7 +1060,9 @@ fun BetaReleaseDetailsPage(
                     highlightedBorder = if (finished != null) tokens.emerald else null,
                 ) {
                     val installedVer = (state.overview?.installedVersion ?: BuildConfig.VERSION_NAME).toVersion()
-                    val isAlreadyUpToDate = release.versionName.toVersion() <= installedVer
+                    val releaseVer = release.versionName.toVersion()
+                    val isCurrentVersion = releaseVer == installedVer
+                    val isRollbackVersion = releaseVer < installedVer
 
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
@@ -1062,7 +1071,7 @@ fun BetaReleaseDetailsPage(
                             fontSize = 17.sp,
                             color = tokens.textPrimary,
                         )
-                        if (isAlreadyUpToDate) {
+                        if (isCurrentVersion) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = tokens.emerald.copy(alpha = 0.14f),
@@ -1080,10 +1089,35 @@ fun BetaReleaseDetailsPage(
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Text(
-                                        text = "You are already on this version (or newer).",
+                                        text = "You are already on this version.",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = tokens.emerald,
+                                    )
+                                }
+                            }
+                        } else if (isRollbackVersion) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = tokens.amber.copy(alpha = 0.14f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = "Rollback Version (Older than v${installedVer.toVersionName()})",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = tokens.amber,
+                                    )
+                                    Text(
+                                        text =
+                                            "Download & verify this APK first. Because Android does not allow installing an older version over a newer one, Pengu will save it to Downloads so you can uninstall the current version and install this build safely.",
+                                        fontSize = 12.sp,
+                                        lineHeight = 17.sp,
+                                        color = tokens.textSecondary,
                                     )
                                 }
                             }
@@ -1208,14 +1242,14 @@ fun BetaReleaseDetailsPage(
                             Button(
                                 onClick = { viewModel.downloadAndVerifyRelease(release) },
                                 enabled =
-                                    !isAlreadyUpToDate &&
+                                    !isCurrentVersion &&
                                         !release.apkUrl.isNullOrBlank() &&
                                         release.isEnabled &&
                                         !isProgress &&
                                         !isVerifying,
                                 colors =
                                     ButtonDefaults.buttonColors(
-                                        containerColor = tokens.violet,
+                                        containerColor = if (isRollbackVersion) tokens.amber else tokens.violet,
                                         contentColor = Color.White,
                                     ),
                                 shape = RoundedCornerShape(14.dp),
@@ -1225,12 +1259,13 @@ fun BetaReleaseDetailsPage(
                                 Text(
                                     text =
                                         when {
-                                            isAlreadyUpToDate -> "Already Up to Date"
+                                            isCurrentVersion -> "Already Up to Date"
                                             !release.isEnabled -> "Release Disabled"
                                             release.apkUrl.isNullOrBlank() -> "No APK Asset"
                                             isProgress -> "Downloading $progressPct%"
                                             isVerifying -> "Verifying..."
                                             finished != null -> "Re-Verify"
+                                            isRollbackVersion -> "Download Rollback"
                                             else -> "Download & Verify APK"
                                         },
                                     fontWeight = FontWeight.Bold,
@@ -1239,12 +1274,28 @@ fun BetaReleaseDetailsPage(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            if (finished != null && !isAlreadyUpToDate) {
+                            if (finished != null && !isCurrentVersion) {
                                 Button(
-                                    onClick = confirmInstallApk,
+                                    onClick = {
+                                        if (isRollbackVersion) {
+                                            rollbackSaveError = null
+                                            savedRollbackPath = null
+                                            showRollbackDialog = true
+                                            rollbackScope.launch {
+                                                UpdateUtil.saveRollbackApkToDownloads(
+                                                        context = context,
+                                                        versionName = release.versionName,
+                                                    )
+                                                    .onSuccess { savedRollbackPath = it }
+                                                    .onFailure { rollbackSaveError = it.message }
+                                            }
+                                        } else {
+                                            confirmInstallApk()
+                                        }
+                                    },
                                     colors =
                                         ButtonDefaults.buttonColors(
-                                            containerColor = tokens.emerald,
+                                            containerColor = if (isRollbackVersion) tokens.amber else tokens.emerald,
                                             contentColor = Color.White,
                                         ),
                                     shape = RoundedCornerShape(14.dp),
@@ -1252,7 +1303,7 @@ fun BetaReleaseDetailsPage(
                                     modifier = Modifier.weight(1f).heightIn(min = 50.dp),
                                 ) {
                                     Text(
-                                        "Install Update",
+                                        if (isRollbackVersion) "Install Rollback" else "Install Update",
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         softWrap = false,
@@ -1334,6 +1385,81 @@ fun BetaReleaseDetailsPage(
                 }
             }
         }
+    }
+
+    if (showRollbackDialog && release != null) {
+        AlertDialog(
+            onDismissRequest = { showRollbackDialog = false },
+            title = {
+                Text(
+                    text = "Rollback to v${release.versionName}",
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text =
+                            "Android blocks installing an older version over a newer build. Your Downloads folder stays preserved.",
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                    )
+                    when {
+                        savedRollbackPath != null -> {
+                            Text(
+                                text =
+                                    "1. Verified APK saved to:\n$savedRollbackPath\n\n2. Tap \"Uninstall Current App\" below, then open the saved APK from Downloads to complete rollback.",
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = tokens.emerald,
+                            )
+                        }
+                        rollbackSaveError != null -> {
+                            Text(
+                                text = "Could not export to Downloads: $rollbackSaveError",
+                                fontSize = 12.sp,
+                                color = tokens.coral,
+                            )
+                        }
+                        else -> {
+                            Text(
+                                text = "Saving verified APK to Downloads...",
+                                fontSize = 13.sp,
+                                color = tokens.textSecondary,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRollbackDialog = false
+                        UpdateUtil.launchUninstallForRollback(context)
+                    },
+                    enabled = savedRollbackPath != null,
+                    colors = ButtonDefaults.buttonColors(containerColor = tokens.amber),
+                ) {
+                    Text("Uninstall Current App")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(
+                        onClick = {
+                            showRollbackDialog = false
+                            confirmInstallApk()
+                        }
+                    ) {
+                        Text("Try Direct Install")
+                    }
+                    TextButton(onClick = { showRollbackDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
+            },
+        )
     }
 }
 

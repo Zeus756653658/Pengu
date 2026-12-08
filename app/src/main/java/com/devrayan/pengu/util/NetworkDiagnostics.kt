@@ -33,6 +33,9 @@ object NetworkDiagnostics {
         NO_INTERNET,
         DNS_FAILURE,
         TIMEOUT,
+        CHALLENGE_SOLVING_FAILED,
+        FORMAT_UNAVAILABLE,
+        EXTRACTION_ERROR,
         YOUTUBE_UNAVAILABLE,
         PROXY_ERROR,
         SSL_ERROR,
@@ -242,6 +245,35 @@ object NetworkDiagnostics {
             return ClassifiedError(
                 category = ErrorCategory.TIMEOUT,
                 userMessage = "Connection timeout: The server did not respond.",
+                isRetryable = true,
+                diagnosticSummary = sanitizeDiagnosticLine(raw),
+            )
+        }
+
+        if (
+            lower.contains("signature solving failed") ||
+                lower.contains("n challenge solving failed") ||
+                lower.contains("js runtime") ||
+                lower.contains("ejs")
+        ) {
+            return ClassifiedError(
+                category = ErrorCategory.CHALLENGE_SOLVING_FAILED,
+                userMessage = "YouTube challenge solving failed. Please retry or update yt-dlp.",
+                isRetryable = true,
+                diagnosticSummary = sanitizeDiagnosticLine(raw),
+            )
+        }
+
+        if (
+            lower.contains("only images are available") ||
+                lower.contains("requested format is not available") ||
+                lower.contains("missing urls") ||
+                lower.contains("web_embedded") ||
+                lower.contains("no valid audio file")
+        ) {
+            return ClassifiedError(
+                category = ErrorCategory.FORMAT_UNAVAILABLE,
+                userMessage = "Requested audio/video format is unavailable for this link. Try another quality or retry.",
                 isRetryable = true,
                 diagnosticSummary = sanitizeDiagnosticLine(raw),
             )

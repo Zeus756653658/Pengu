@@ -95,7 +95,7 @@ import com.devrayan.pengu.util.FileUtil
 import com.devrayan.pengu.util.FileUtil.getFileSize
 import com.devrayan.pengu.util.PenguAudioManager
 import com.devrayan.pengu.util.PenguPipState
-import com.devrayan.pengu.util.RingtoneToolsUtil
+import com.devrayan.pengu.util.formatClock
 import com.devrayan.pengu.util.toFileSizeText
 import kotlin.math.abs
 import kotlin.math.sin
@@ -460,12 +460,12 @@ fun MediaPlayerPage(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = RingtoneToolsUtil.formatClock((playback.positionMs / 1000L).coerceAtLeast(0L)),
+                    text = formatClock((playback.positionMs / 1000L).coerceAtLeast(0L)),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = RingtoneToolsUtil.formatClock((playback.durationMs / 1000L).coerceAtLeast(0L)),
+                    text = formatClock((playback.durationMs / 1000L).coerceAtLeast(0L)),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -596,9 +596,9 @@ fun MediaPlayerPage(
             val abLabel =
                 when {
                     playback.abLoopStartMs != null && playback.abLoopEndMs != null ->
-                        "A-B Loop: ${RingtoneToolsUtil.formatClock(playback.abLoopStartMs!! / 1000L)} - ${RingtoneToolsUtil.formatClock(playback.abLoopEndMs!! / 1000L)} (Tap to clear)"
+                        "A-B Loop: ${formatClock(playback.abLoopStartMs!! / 1000L)} - ${formatClock(playback.abLoopEndMs!! / 1000L)} (Tap to clear)"
                     playback.abLoopStartMs != null ->
-                        "Point A set (${RingtoneToolsUtil.formatClock(playback.abLoopStartMs!! / 1000L)}) • Tap to set Point B"
+                        "Point A set (${formatClock(playback.abLoopStartMs!! / 1000L)}) • Tap to set Point B"
                     else -> "Tap to set A-B Loop"
                 }
             Surface(
@@ -634,7 +634,7 @@ fun MediaPlayerPage(
 
             Spacer(Modifier.height(18.dp))
 
-            // Bottom quick action bar: Share, Ringtone Maker, Delete
+            // Bottom quick action bar: Share, Delete
             Row(
                 modifier =
                     Modifier.fillMaxWidth()
@@ -652,10 +652,6 @@ fun MediaPlayerPage(
                             )
                         }
                     }
-                }
-                PlayerActionTile(icon = Icons.Filled.NotificationsActive, label = "Ringtone") {
-                    PenguAudioManager.pauseIfVideoLeaving()
-                    onOpenTools(info?.videoPath.orEmpty())
                 }
                 PlayerActionTile(
                     icon = Icons.Filled.Delete,

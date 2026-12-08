@@ -269,33 +269,32 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
     private val Task.notificationId: Int
         get() = id.hashCode()
 
-    /** Processes pending tasks, prioritizing downloads. */
+    /** Processes pending tasks up to [MAX_CONCURRENCY], prioritizing downloads. */
     private fun doYourWork() {
         synchronized(stateLock) {
-            if (taskStateMap.countRunning() >= MAX_CONCURRENCY) return
+            while (taskStateMap.countRunning() < MAX_CONCURRENCY) {
+                val nextEntry =
+                    taskStateMap.entries
+                        .sortedBy { (_, state) -> state.downloadState }
+                        .firstOrNull { (_, state) ->
+                            state.downloadState == ReadyWithInfo || state.downloadState == Idle
+                        } ?: break
 
-            taskStateMap.entries
-                .sortedBy { (_, state) -> state.downloadState }
-                .firstOrNull { (_, state) ->
-                    state.downloadState == ReadyWithInfo || state.downloadState == Idle
+                val (task, state) = nextEntry
+                when (state.downloadState) {
+                    Idle -> task.prepare()
+                    ReadyWithInfo -> task.download()
+                    else -> break
                 }
-                ?.let { (task, state) ->
-                    when (state.downloadState) {
-                        Idle -> task.prepare()
-                        ReadyWithInfo -> task.download()
-                        else -> {
-                            throw IllegalStateException()
-                        }
-                    }
-                }
+            }
         }
     }
 
     private fun Task.prepare() {
-        if (type is TypeInfo.CustomCommand) {
-            execute()
-        } else {
-            fetchInfo()
+        when (type) {
+            is TypeInfo.CustomCommand -> execute()
+            is TypeInfo.DirectFile -> executeDirectFileDownload()
+            else -> fetchInfo()
         }
     }
 
@@ -305,38 +304,42 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
         val playlistIndex = if (taskInfo is TypeInfo.Playlist) taskInfo.index else null
         val job =
             scope.launch(Dispatchers.IO) {
-                DownloadUtil.fetchVideoInfoFromUrl(
-                        url = url,
-                        playlistIndex = playlistIndex,
-                        preferences = preferences,
-                        taskKey = id,
-                    )
-                    .onSuccess {
-                        updateTaskState(task) { prev ->
-                            prev.copy(
-                                videoInfo = it,
-                                downloadState = ReadyWithInfo,
-                                viewState = Task.ViewState.fromVideoInfo(it),
-                            )
-                        }
-                    }
-                    .onFailure { throwable ->
-                        if (throwable is YoutubeDL.CanceledException) {
-                            return@onFailure
-                        }
-                        val classified =
-                            com.devrayan.pengu.util.NetworkDiagnostics.classifyError(
-                                throwable,
-                                com.devrayan.pengu.util.NetworkDiagnostics.captureNetworkSnapshot(appContext),
-                            )
-                        task.downloadState = Error(throwable = throwable, action = FetchInfo)
-                        NotificationUtil.notifyError(
-                            title = viewState.title,
-                            textId = R.string.download_error_msg,
-                            notificationId = notificationId,
-                            report = "${classified.userMessage}\n\n${classified.diagnosticSummary}",
+                try {
+                    DownloadUtil.fetchVideoInfoFromUrl(
+                            url = url,
+                            playlistIndex = playlistIndex,
+                            preferences = preferences,
+                            taskKey = id,
                         )
-                    }
+                        .onSuccess {
+                            updateTaskState(task) { prev ->
+                                prev.copy(
+                                    videoInfo = it,
+                                    downloadState = ReadyWithInfo,
+                                    viewState = Task.ViewState.fromVideoInfo(it),
+                                )
+                            }
+                        }
+                        .onFailure { throwable ->
+                            if (throwable is YoutubeDL.CanceledException) {
+                                return@onFailure
+                            }
+                            val classified =
+                                com.devrayan.pengu.util.NetworkDiagnostics.classifyError(
+                                    throwable,
+                                    com.devrayan.pengu.util.NetworkDiagnostics.captureNetworkSnapshot(appContext),
+                                )
+                            task.downloadState = Error(throwable = throwable, action = FetchInfo)
+                            NotificationUtil.notifyError(
+                                title = viewState.title,
+                                textId = R.string.download_error_msg,
+                                notificationId = notificationId,
+                                report = "${classified.userMessage}\n\n${classified.diagnosticSummary}",
+                            )
+                        }
+                } finally {
+                    doYourWork()
+                }
             }
         downloadState = FetchingInfo(job = job, taskId = id)
     }
@@ -351,79 +354,94 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
         var lastUiProgressMs = 0L
         val job =
             scope.launch(Dispatchers.IO) {
-                DownloadUtil.downloadVideo(
-                        videoInfo = videoInfo,
-                        taskId = id,
-                        downloadPreferences = preferences,
-                        progressCallback = { progressPercentage, _, text ->
-                            val now = System.currentTimeMillis()
-                            val progress = progressPercentage / 100f
-                            val isEdge = progressPercentage >= 99f || progressPercentage <= 0f
-                            if (isEdge || now - lastUiProgressMs >= 150L) {
-                                lastUiProgressMs = now
-                                updateTaskState(task) { pre ->
-                                    val ds = pre.downloadState
-                                    if (ds is Running) {
-                                        NotificationUtil.notifyProgress(
-                                            notificationId = notificationId,
-                                            progress = progressPercentage.toInt(),
-                                            text = text,
-                                            title = pre.viewState.title,
-                                            taskId = id,
-                                        )
-                                        pre.copy(
-                                            downloadState =
-                                                ds.copy(progress = progress, progressText = text)
-                                        )
-                                    } else {
-                                        pre
+                try {
+                    DownloadUtil.downloadVideo(
+                            videoInfo = videoInfo,
+                            taskId = id,
+                            downloadPreferences = preferences,
+                            progressCallback = { progressPercentage, _, text ->
+                                val now = System.currentTimeMillis()
+                                val progress = progressPercentage / 100f
+                                val isEdge = progressPercentage >= 99f || progressPercentage <= 0f
+                                if (isEdge || now - lastUiProgressMs >= 150L) {
+                                    lastUiProgressMs = now
+                                    updateTaskState(task) { pre ->
+                                        val ds = pre.downloadState
+                                        if (ds is Running) {
+                                            NotificationUtil.notifyProgress(
+                                                notificationId = notificationId,
+                                                progress = progressPercentage.toInt(),
+                                                text = text,
+                                                title = pre.viewState.title,
+                                                taskId = id,
+                                            )
+                                            pre.copy(
+                                                downloadState =
+                                                    ds.copy(progress = progress, progressText = text)
+                                            )
+                                        } else {
+                                            pre
+                                        }
                                     }
                                 }
-                            }
-                        },
-                    )
-                    .onSuccess { pathList ->
-                        downloadState = Completed(pathList.firstOrNull())
-
-                        val text =
-                            appContext.getString(
-                                if (pathList.isEmpty()) R.string.status_completed
-                                else R.string.download_finish_notification
-                            )
-                        FileUtil.createIntentForOpeningFile(pathList.firstOrNull()).run {
-                            NotificationUtil.finishNotification(
-                                notificationId,
-                                title = viewState.title,
-                                text = text,
-                                intent =
-                                    if (this != null)
-                                        PendingIntent.getActivity(
-                                            appContext,
-                                            0,
-                                            this,
-                                            PendingIntent.FLAG_IMMUTABLE,
-                                        )
-                                    else null,
-                            )
-                        }
-                    }
-                    .onFailure { throwable ->
-                        if (throwable is YoutubeDL.CanceledException) {
-                            return@onFailure
-                        }
-                        val classified =
-                            com.devrayan.pengu.util.NetworkDiagnostics.classifyError(
-                                throwable,
-                                com.devrayan.pengu.util.NetworkDiagnostics.captureNetworkSnapshot(appContext),
-                            )
-                        downloadState = Error(throwable = throwable, action = Download)
-                        NotificationUtil.notifyError(
-                            title = viewState.title,
-                            textId = R.string.fetch_info_error_msg,
-                            notificationId = notificationId,
-                            report = "${classified.userMessage}\n\n${classified.diagnosticSummary}",
+                            },
                         )
-                    }
+                        .onSuccess { pathList ->
+                            if (pathList.isEmpty() && !preferences.privateMode) {
+                                val err = IllegalStateException("No valid audio/video file was produced.")
+                                downloadState = Error(throwable = err, action = Download)
+                                NotificationUtil.notifyError(
+                                    title = viewState.title,
+                                    textId = R.string.download_error_msg,
+                                    notificationId = notificationId,
+                                    report = err.message.orEmpty(),
+                                )
+                                return@onSuccess
+                            }
+                            downloadState = Completed(pathList.firstOrNull())
+
+                            val text =
+                                appContext.getString(
+                                    if (pathList.isEmpty()) R.string.status_completed
+                                    else R.string.download_finish_notification
+                                )
+                            FileUtil.createIntentForOpeningFile(pathList.firstOrNull()).run {
+                                NotificationUtil.finishNotification(
+                                    notificationId,
+                                    title = viewState.title,
+                                    text = text,
+                                    intent =
+                                        if (this != null)
+                                            PendingIntent.getActivity(
+                                                appContext,
+                                                0,
+                                                this,
+                                                PendingIntent.FLAG_IMMUTABLE,
+                                            )
+                                        else null,
+                                )
+                            }
+                        }
+                        .onFailure { throwable ->
+                            if (throwable is YoutubeDL.CanceledException) {
+                                return@onFailure
+                            }
+                            val classified =
+                                com.devrayan.pengu.util.NetworkDiagnostics.classifyError(
+                                    throwable,
+                                    com.devrayan.pengu.util.NetworkDiagnostics.captureNetworkSnapshot(appContext),
+                                )
+                            downloadState = Error(throwable = throwable, action = Download)
+                            NotificationUtil.notifyError(
+                                title = viewState.title,
+                                textId = R.string.fetch_info_error_msg,
+                                notificationId = notificationId,
+                                report = "${classified.userMessage}\n\n${classified.diagnosticSummary}",
+                            )
+                        }
+                } finally {
+                    doYourWork()
+                }
             }
         downloadState = Running(job = job, taskId = id)
     }
@@ -432,6 +450,7 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
         val currentState = state ?: return false
         when (val preState = currentState.downloadState) {
             is DownloadState.Cancelable -> {
+                DirectFileDownloader.cancel(preState.taskId)
                 val res = YoutubeDL.destroyProcessById(preState.taskId)
                 preState.job.cancel()
                 val progress = if (preState is Running) preState.progress else null
@@ -452,6 +471,75 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
             }
         }
         return true
+    }
+
+    private fun Task.executeDirectFileDownload() {
+        val task = this
+        val displayName = (type as? TypeInfo.DirectFile)?.displayName ?: EngineRouter.extractDisplayName(url)
+        updateTaskState(task) { prev ->
+            prev.copy(viewState = prev.viewState.copy(title = displayName))
+        }
+        var lastUiProgressMs = 0L
+        val job =
+            scope.launch(Dispatchers.IO) {
+                val saveDir = java.io.File(App.videoDownloadDir, "Files")
+                DirectFileDownloader.downloadFile(
+                        context = appContext,
+                        taskId = id,
+                        url = url,
+                        saveDir = saveDir,
+                        fileName = displayName,
+                        onProgress = { pct, statusText ->
+                            val now = System.currentTimeMillis()
+                            val isEdge = pct >= 99f || pct <= 0f
+                            if (isEdge || now - lastUiProgressMs >= 250L) {
+                                lastUiProgressMs = now
+                                val normalized = if (pct >= 0f) pct / 100f else -1f
+                                updateTaskState(task) { pre ->
+                                    val ds = pre.downloadState
+                                    if (ds is Running) {
+                                        NotificationUtil.notifyProgress(
+                                            notificationId = notificationId,
+                                            progress = pct.toInt().coerceIn(-1, 100),
+                                            text = statusText,
+                                            title = displayName,
+                                            taskId = id,
+                                        )
+                                        pre.copy(
+                                            downloadState =
+                                                ds.copy(progress = normalized, progressText = statusText)
+                                        )
+                                    } else pre
+                                }
+                            }
+                        },
+                    )
+                    .onSuccess { paths ->
+                        downloadState = Completed(paths.firstOrNull())
+                        NotificationUtil.finishNotification(
+                            notificationId = notificationId,
+                            title = displayName,
+                            text = appContext.getString(R.string.download_finish_notification),
+                            intent = null,
+                        )
+                    }
+                    .onFailure { throwable ->
+                        if (throwable is kotlinx.coroutines.CancellationException) return@onFailure
+                        val classified =
+                            com.devrayan.pengu.util.NetworkDiagnostics.classifyError(
+                                throwable,
+                                com.devrayan.pengu.util.NetworkDiagnostics.captureNetworkSnapshot(appContext),
+                            )
+                        downloadState = Error(throwable = throwable, action = FetchInfo)
+                        NotificationUtil.notifyError(
+                            title = displayName,
+                            textId = R.string.download_error_msg,
+                            notificationId = notificationId,
+                            report = "${classified.userMessage}\n\n${classified.diagnosticSummary}",
+                        )
+                    }
+            }
+        downloadState = Running(job = job, taskId = id)
     }
 
     private fun Task.restartImpl() {

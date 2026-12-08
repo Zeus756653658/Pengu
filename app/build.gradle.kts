@@ -47,7 +47,7 @@ android {
         applicationId = "com.devrayan.pengu"
         minSdk = 24
         targetSdk = 35
-        versionCode = 103_050_280
+        versionCode = 103_060_290
         check(versionCode == currentVersionCode)
 
         versionName = baseVersionName

@@ -1,17 +1,23 @@
 package com.devrayan.pengu.ui.component
 
 import android.graphics.BitmapFactory
+import android.os.Build
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,18 +64,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77,12 +92,19 @@ import coil.compose.AsyncImage
 import com.devrayan.pengu.database.objects.DownloadedVideoInfo
 import com.devrayan.pengu.ui.common.HapticFeedback.slightHapticFeedback
 import com.devrayan.pengu.ui.common.LocalDarkTheme
+import com.devrayan.pengu.ui.common.booleanState
+import com.devrayan.pengu.ui.common.intState
 import com.devrayan.pengu.util.PENGU_BADGE_STYLE
+import com.devrayan.pengu.util.PENGU_GLASS_BLUR
+import com.devrayan.pengu.util.PENGU_GLASS_REFRACTION
+import com.devrayan.pengu.util.PENGU_GLASS_STYLE
+import com.devrayan.pengu.util.PENGU_GLASS_TRANSPARENCY
+import com.devrayan.pengu.util.PENGU_LIQUID_GLASS_ENABLED
 import com.devrayan.pengu.util.PenguAudioManager
 import com.devrayan.pengu.util.PreferenceUtil
 import com.devrayan.pengu.util.PreferenceUtil.getInt
 import com.devrayan.pengu.util.PreferenceUtil.updateInt
-import com.devrayan.pengu.util.RingtoneToolsUtil
+import com.devrayan.pengu.util.formatClockMs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -265,8 +287,96 @@ fun PenguMiniPlayerBar(
 ) {
     val info = state.mediaInfo ?: return
     val view = LocalView.current
+    val density = LocalDensity.current
     val miniInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val isPressed by miniInteraction.collectIsPressedAsState()
+    val pressScale by
+        animateFloatAsState(
+            targetValue = if (isPressed) 0.98f else 1f,
+            animationSpec =
+                spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+            label = "miniPlayerPressScale",
+        )
     var dragAccum by remember { mutableFloatStateOf(0f) }
+
+    val glassEnabled by PENGU_LIQUID_GLASS_ENABLED.booleanState
+    val glassTransparency by PENGU_GLASS_TRANSPARENCY.intState
+    val glassBlur by PENGU_GLASS_BLUR.intState
+    val glassRefraction by PENGU_GLASS_REFRACTION.intState
+    val glassStyle by PENGU_GLASS_STYLE.intState
+    val isLiquid = glassEnabled && glassStyle == 0
+    val opacityScale = ((100 - glassTransparency) / 100f).coerceIn(0f, 1f)
+    val backdropCapture = LocalBackdropCapture.current
+    val hasLiveBackdrop = glassEnabled && backdropCapture != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val liquidShader =
+        remember(isLiquid) {
+            if (isLiquid && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                createLiquidGlassShader()
+            } else null
+        }
+
+    var pillSizePx by remember { mutableStateOf(IntSize.Zero) }
+    var pillOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+
+    val pillShape = RoundedCornerShape(28.dp)
+    val pillBackground =
+        remember(isDark, glassEnabled, isLiquid, hasLiveBackdrop, glassTransparency) {
+            when {
+                !glassEnabled -> {
+                    val solid = if (isDark) Color(0xFF1A1C24) else Color(0xFFF3F4F8)
+                    Brush.verticalGradient(listOf(solid, solid))
+                }
+                hasLiveBackdrop && isLiquid -> {
+                    val tintAlpha = ((100 - glassTransparency) * 0.0025f).coerceIn(0.0f, 0.20f)
+                    val tint = (if (isDark) Color(0xFF12141C) else Color.White).copy(alpha = tintAlpha)
+                    Brush.verticalGradient(listOf(tint, tint))
+                }
+                hasLiveBackdrop -> {
+                    val matteAlpha = ((100 - glassTransparency) * 0.0040f).coerceIn(0.02f, 0.40f)
+                    val matte = (if (isDark) Color(0xFF14161F) else Color.White).copy(alpha = matteAlpha)
+                    Brush.verticalGradient(listOf(matte, matte))
+                }
+                isLiquid -> {
+                    val scale = opacityScale.coerceAtLeast(0.15f)
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = (if (isDark) 0.14f else 0.35f) * scale),
+                            Color.White.copy(alpha = (if (isDark) 0.08f else 0.22f) * scale),
+                        )
+                    )
+                }
+                else -> {
+                    val scale = opacityScale.coerceAtLeast(0.25f)
+                    val matte = (if (isDark) Color(0xFF1E222A) else Color(0xFFF8FAFC)).copy(alpha = 0.85f * scale)
+                    Brush.verticalGradient(listOf(matte, matte))
+                }
+            }
+        }
+    val pillRimBorder =
+        remember(isDark, glassEnabled, isLiquid) {
+            when {
+                !glassEnabled -> {
+                    val border = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
+                    Brush.linearGradient(listOf(border, border))
+                }
+                isLiquid ->
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (isDark) 0.58f else 0.85f),
+                            Color.White.copy(alpha = 0.14f),
+                            Color.White.copy(alpha = if (isDark) 0.36f else 0.65f),
+                        )
+                    )
+                else -> {
+                    val soft = Color.White.copy(alpha = 0.22f)
+                    Brush.linearGradient(listOf(soft, soft))
+                }
+            }
+        }
+
     val artBitmap =
         remember(state.embeddedArtBytes) {
             state.embeddedArtBytes?.let { bytes ->
@@ -277,15 +387,25 @@ fun PenguMiniPlayerBar(
         if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
         else 0f
 
-    Card(
+    Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .liquidGlass(
-                    shape = RoundedCornerShape(28.dp),
-                    elevation = 16.dp,
-                    interactive = true,
-                    interactionSource = miniInteraction,
+                .scale(pressScale)
+                .shadow(
+                    elevation = if (glassEnabled && isLiquid) 18.dp else 10.dp,
+                    shape = pillShape,
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.18f),
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.25f else 0.10f),
+                )
+                .clip(pillShape)
+                .onSizeChanged { pillSizePx = it }
+                .onGloballyPositioned { pillOriginInRoot = it.positionInRoot() }
+                .background(pillBackground)
+                .border(
+                    width = if (glassEnabled && isLiquid) 1.15.dp else 0.85.dp,
+                    brush = pillRimBorder,
+                    shape = pillShape,
                 )
                 .pointerInput(info.id) {
                     detectHorizontalDragGestures(
@@ -308,9 +428,50 @@ fun PenguMiniPlayerBar(
                     indication = null,
                     onClick = { onOpenPlayer(info.id) },
                 ),
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
     ) {
+        if (hasLiveBackdrop && backdropCapture != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val blurPx = with(density) { (if (isLiquid) glassBlur.dp else glassBlur.coerceAtLeast(4).dp).toPx() }
+            val refractionPx = with(density) { glassRefraction.dp.toPx() }
+            val chromaPx = with(density) { (glassRefraction * 0.14f).dp.toPx() }
+            var cachedKey by remember { mutableStateOf("") }
+            var cachedEffect by remember { mutableStateOf<androidx.compose.ui.graphics.RenderEffect?>(null) }
+
+            Canvas(
+                modifier =
+                    Modifier.matchParentSize().graphicsLayer {
+                        clip = true
+                        shape = pillShape
+                        if (pillSizePx.width > 1 && pillSizePx.height > 1) {
+                            val nextKey =
+                                "${pillSizePx.width}x${pillSizePx.height}_${blurPx.toInt()}_${refractionPx.toInt()}_${glassTransparency}_${isDark}_${isLiquid}"
+                            if (nextKey != cachedKey) {
+                                cachedKey = nextKey
+                                cachedEffect =
+                                    buildLiquidGlassRenderEffect(
+                                        shader = liquidShader,
+                                        widthPx = pillSizePx.width.toFloat(),
+                                        heightPx = pillSizePx.height.toFloat(),
+                                        lensCenterX = pillSizePx.width * 0.5f,
+                                        lensCenterY = pillSizePx.height * 0.5f,
+                                        lensHalfW = pillSizePx.width * 0.44f,
+                                        lensHalfH = pillSizePx.height * 0.42f,
+                                        blurRadiusPx = blurPx,
+                                        refractionPx = refractionPx,
+                                        chromaPx = chromaPx,
+                                        isDark = isDark,
+                                        isLiquid = isLiquid,
+                                        sheenStrength = opacityScale,
+                                    )
+                            }
+                            renderEffect = cachedEffect
+                        }
+                    }
+            ) {
+                val dx = pillOriginInRoot.x - backdropCapture.originInRoot.x
+                val dy = pillOriginInRoot.y - backdropCapture.originInRoot.y
+                translate(left = -dx, top = -dy) { drawLayer(backdropCapture.layer) }
+            }
+        }
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 6.dp),
@@ -363,7 +524,7 @@ fun PenguMiniPlayerBar(
                         text =
                             listOfNotNull(
                                     state.artistTag.takeIf { it.isNotBlank() },
-                                    "${RingtoneToolsUtil.formatClockMs(state.positionMs.toLong())} / ${RingtoneToolsUtil.formatClockMs(state.durationMs.toLong())}",
+                                    "${formatClockMs(state.positionMs.toLong())} / ${formatClockMs(state.durationMs.toLong())}",
                                 )
                                 .joinToString(" • "),
                         fontSize = 11.sp,
@@ -390,7 +551,10 @@ fun PenguMiniPlayerBar(
                         modifier = Modifier.size(20.dp),
                     )
                 }
-                IconButton(onClick = onClose) {
+                IconButton(onClick = {
+                    view.slightHapticFeedback()
+                    onClose()
+                }) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close Mini Player",

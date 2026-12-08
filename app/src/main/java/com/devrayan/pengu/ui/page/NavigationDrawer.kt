@@ -230,16 +230,6 @@ fun NavigationDrawerSheetContent(
                 selected = currentRoute?.startsWith(Route.BROWSER) == true,
             )
             NavigationDrawerItem(
-                label = { Text("Ringtone Maker") },
-                icon = { Icon(Icons.Rounded.NotificationsActive, null) },
-                onClick = {
-                    scope
-                        .launch { onDismissRequest() }
-                        .invokeOnCompletion { onNavigateToRoute(Route.TOOLS) }
-                },
-                selected = currentRoute == Route.TOOLS,
-            )
-            NavigationDrawerItem(
                 label = { Text(stringResource(R.string.custom_command)) },
                 icon = { Icon(Icons.Outlined.Terminal, null) },
                 onClick = {
@@ -322,7 +312,7 @@ fun NavigationDrawerSheetContent(
                 )
 
                 NavigationDrawerItem(
-                    label = { Text("Changelog & 1.3.0 Plan") },
+                    label = { Text("Changelog") },
                     icon = { Icon(Icons.Rounded.NewReleases, null) },
                     onClick = {
                         scope

@@ -1,5 +1,10 @@
 package com.devrayan.pengu.ui.page.settings.appearance
 
+import android.graphics.Typeface
+import android.provider.OpenableColumns
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,16 +25,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Animation
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.FontDownload
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.PhoneIphone
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Swipe
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -40,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +62,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
@@ -59,16 +75,33 @@ import com.devrayan.pengu.ui.common.LocalDynamicColorSwitch
 import com.devrayan.pengu.ui.common.LocalPaletteStyleIndex
 import com.devrayan.pengu.ui.common.LocalSeedColor
 import com.devrayan.pengu.ui.common.Route
+import com.devrayan.pengu.ui.common.booleanState
+import com.devrayan.pengu.ui.common.intState
+import com.devrayan.pengu.ui.common.stringState
 import com.devrayan.pengu.ui.component.BackButton
 import com.devrayan.pengu.ui.component.PreferenceItem
+import com.devrayan.pengu.ui.component.PreferenceSubtitle
 import com.devrayan.pengu.ui.component.PreferenceSwitch
 import com.devrayan.pengu.ui.component.PreferenceSwitchWithDivider
-import com.devrayan.pengu.ui.page.downloadv2.ActionButton
-import com.devrayan.pengu.ui.page.downloadv2.CardStateIndicator
-import com.devrayan.pengu.ui.page.downloadv2.VideoCardV2
 import com.devrayan.pengu.util.DarkThemePreference.Companion.OFF
 import com.devrayan.pengu.util.DarkThemePreference.Companion.ON
+import com.devrayan.pengu.util.PENGU_APP_FONT
+import com.devrayan.pengu.util.PENGU_CUSTOM_FONT_NAME
+import com.devrayan.pengu.util.PENGU_CUSTOM_FONT_PATH
+import com.devrayan.pengu.util.PENGU_GLASS_BLUR
+import com.devrayan.pengu.util.PENGU_GLASS_REFRACTION
+import com.devrayan.pengu.util.PENGU_GLASS_STYLE
+import com.devrayan.pengu.util.PENGU_GLASS_TRANSPARENCY
+import com.devrayan.pengu.util.PENGU_HIGH_REFRESH_RATE
+import com.devrayan.pengu.util.PENGU_LIQUID_GLASS_ENABLED
+import com.devrayan.pengu.util.PENGU_SWIFT_ANIMATIONS
+import com.devrayan.pengu.util.PENGU_SWIPE_TO_CHANGE_SONG
+import com.devrayan.pengu.util.PENGU_UI_STYLE
+import com.devrayan.pengu.util.PENGU_WAVY_PLAY_PAUSE
 import com.devrayan.pengu.util.PreferenceUtil
+import com.devrayan.pengu.util.PreferenceUtil.updateBoolean
+import com.devrayan.pengu.util.PreferenceUtil.updateInt
+import com.devrayan.pengu.util.PreferenceUtil.updateString
 import com.devrayan.pengu.util.STYLE_MONOCHROME
 import com.devrayan.pengu.util.STYLE_TONAL_SPOT
 import com.devrayan.pengu.util.paletteStyles
@@ -81,6 +114,7 @@ import com.kyant.monet.a1
 import com.kyant.monet.a2
 import com.kyant.monet.a3
 import io.material.hct.Hct
+import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Job
 
@@ -101,6 +135,7 @@ private val DrawableList =
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> Unit) {
+    val context = LocalContext.current
     val scrollBehavior =
         TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
             rememberTopAppBarState(),
@@ -123,20 +158,136 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
             )
         },
         content = {
+            var uiStyle by PENGU_UI_STYLE.intState
+            var glassEnabled by PENGU_LIQUID_GLASS_ENABLED.booleanState
+            var glassStyle by PENGU_GLASS_STYLE.intState
+            var glassTransparency by PENGU_GLASS_TRANSPARENCY.intState
+            var glassBlur by PENGU_GLASS_BLUR.intState
+            var glassRefraction by PENGU_GLASS_REFRACTION.intState
+            var wavyButton by PENGU_WAVY_PLAY_PAUSE.booleanState
+            var swipeToChange by PENGU_SWIPE_TO_CHANGE_SONG.booleanState
+            var appFontIdx by PENGU_APP_FONT.intState
+            var customFontPath by PENGU_CUSTOM_FONT_PATH.stringState
+            var customFontName by PENGU_CUSTOM_FONT_NAME.stringState
+            var highRefreshRate by PENGU_HIGH_REFRESH_RATE.booleanState
+            var swiftAnimations by PENGU_SWIFT_ANIMATIONS.booleanState
+            var showGlassDialog by remember { mutableStateOf(false) }
+            var showFontDialog by remember { mutableStateOf(false) }
+
+            val fontPickerLauncher =
+                rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                    if (uri == null) return@rememberLauncherForActivityResult
+                    val result = runCatching {
+                        val cr = context.contentResolver
+                        var pickedName = "custom_font.ttf"
+                        cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                                if (idx >= 0) {
+                                    pickedName = cursor.getString(idx) ?: pickedName
+                                }
+                            }
+                        }
+                        val lower = pickedName.lowercase(Locale.ROOT)
+                        val ext = if (lower.endsWith(".otf")) ".otf" else ".ttf"
+                        val fontsDir = File(context.filesDir, "fonts").apply { mkdirs() }
+                        val destFile = File(fontsDir, "custom_app_font$ext")
+                        cr.openInputStream(uri)?.use { input ->
+                            destFile.outputStream().use { output -> input.copyTo(output) }
+                        } ?: error("Unable to read selected font file")
+                        // Validate font file with Android Typeface before saving
+                        Typeface.createFromFile(destFile)
+                        destFile.absolutePath to pickedName
+                    }
+                    result.onSuccess { (path, displayName) ->
+                        customFontPath = path
+                        customFontName = displayName
+                        appFontIdx = 4
+                        PENGU_CUSTOM_FONT_PATH.updateString(path)
+                        PENGU_CUSTOM_FONT_NAME.updateString(displayName)
+                        PENGU_APP_FONT.updateInt(4)
+                        Toast.makeText(context, "Font applied: $displayName", Toast.LENGTH_SHORT).show()
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            context,
+                            "Invalid font file (.ttf / .otf required): ${err.message ?: "error"}",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+
             Column(Modifier.verticalScroll(rememberScrollState()).padding(it)) {
-                val downloadState = Task.DownloadState.Running(Job(), "", 0.8f)
-                VideoCardV2(
-                    modifier = Modifier.padding(18.dp).clearAndSetSemantics {},
-                    title = stringResource(R.string.video_title_sample_text),
-                    uploader = stringResource(R.string.video_creator_sample_text),
-                    thumbnailModel = image,
-                    stateIndicator = {
-                        CardStateIndicator(modifier = Modifier, downloadState = downloadState)
+                AppearanceLivePreviewCard(
+                    uiStyle = uiStyle,
+                    glassEnabled = glassEnabled,
+                    glassTransparency = glassTransparency,
+                    sliderStyle = 1,
+                    wavyButton = wavyButton,
+                    recolorEnabled = false,
+                    cropArt = true,
+                    canvasEnabled = false,
+                    fontIndex = appFontIdx,
+                    customFontPath = customFontPath,
+                    highRefreshRate = highRefreshRate,
+                )
+
+                // 3: Liquid Glass & Style (reordered: 3, 1, 4, 2, 5)
+                PreferenceSubtitle(text = "Liquid Glass & Style")
+                PreferenceItem(
+                    title = "UI Design Style",
+                    description = if (uiStyle == 0) "Apple Style (Liquid Glass & Swift)" else "Android Style (Material You)",
+                    icon = Icons.Outlined.PhoneIphone,
+                ) {
+                    val next = if (uiStyle == 0) 1 else 0
+                    uiStyle = next
+                    PENGU_UI_STYLE.updateInt(next)
+                }
+                PreferenceSwitch(
+                    title = "Liquid Glass (Beta)",
+                    description = "Translucent frosted glass pills & cards",
+                    icon = Icons.Outlined.WaterDrop,
+                    isChecked = glassEnabled,
+                    onClick = {
+                        val next = !glassEnabled
+                        glassEnabled = next
+                        PENGU_LIQUID_GLASS_ENABLED.updateBoolean(next)
                     },
-                    actionButton = {
-                        ActionButton(modifier = Modifier, downloadState = downloadState) {}
+                )
+                PreferenceItem(
+                    title = "Customize Liquid Glass",
+                    description = "Transparency: $glassTransparency% • Blur: ${glassBlur}dp • Bend: ${glassRefraction}dp",
+                    icon = Icons.Outlined.Tune,
+                ) {
+                    showGlassDialog = true
+                }
+
+                // 1: Player & Controls
+                PreferenceSubtitle(text = "Player & Controls")
+                PreferenceSwitch(
+                    title = "Wavy Play/Pause Button",
+                    description = "Use a wavy animation for the play/pause button instead of a circle",
+                    icon = Icons.Outlined.GraphicEq,
+                    isChecked = wavyButton,
+                    onClick = {
+                        val next = !wavyButton
+                        wavyButton = next
+                        PENGU_WAVY_PLAY_PAUSE.updateBoolean(next)
                     },
-                ) {}
+                )
+                PreferenceSwitch(
+                    title = "Swipe to change song",
+                    description = "Enable or disable swipe to change song",
+                    icon = Icons.Outlined.Swipe,
+                    isChecked = swipeToChange,
+                    onClick = {
+                        val next = !swipeToChange
+                        swipeToChange = next
+                        PENGU_SWIPE_TO_CHANGE_SONG.updateBoolean(next)
+                    },
+                )
+
+                // 4: Theme
+                PreferenceSubtitle(text = "Theme")
                 com.devrayan.pengu.ui.component.PenguThemePresetsCard()
                 val pageCount = ColorList.size + 1
 
@@ -222,6 +373,33 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                     },
                     onClick = { onNavigateTo(Route.DARK_THEME) },
                 )
+                // 2: Typography & Display
+                PreferenceSubtitle(text = "Typography & Display")
+                val hasCustomFont = customFontPath.isNotBlank() && File(customFontPath).exists()
+                val activeFontDesc =
+                    if (appFontIdx == 4 && hasCustomFont) {
+                        "Custom: ${customFontName.ifBlank { "Uploaded Font" }}"
+                    } else {
+                        AppFontLabels.getOrElse(appFontIdx) { "System Default" }
+                    }
+                PreferenceItem(
+                    title = "App Font",
+                    description = activeFontDesc,
+                    icon = Icons.Outlined.FontDownload,
+                ) {
+                    showFontDialog = true
+                }
+                PreferenceSwitch(
+                    title = "Enable high refresh rate",
+                    description = "Force the display to run at the highest supported refresh rate (120Hz)",
+                    icon = Icons.Outlined.Speed,
+                    isChecked = highRefreshRate,
+                    onClick = {
+                        val next = !highRefreshRate
+                        highRefreshRate = next
+                        PENGU_HIGH_REFRESH_RATE.updateBoolean(next)
+                    },
+                )
                 PreferenceItem(
                     title = stringResource(R.string.language),
                     icon = Icons.Outlined.Language,
@@ -229,6 +407,83 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                 ) {
                     onNavigateTo(Route.LANGUAGES)
                 }
+
+                // 5: Motion
+                PreferenceSubtitle(text = "Motion")
+                PreferenceSwitch(
+                    title = "Swift Spring Animations",
+                    description = "iOS push/pop transitions & interactive left-edge swipe-back",
+                    icon = Icons.Outlined.Animation,
+                    isChecked = swiftAnimations,
+                    onClick = {
+                        val next = !swiftAnimations
+                        swiftAnimations = next
+                        PENGU_SWIFT_ANIMATIONS.updateBoolean(next)
+                    },
+                )
+            }
+
+            if (showGlassDialog) {
+                LiquidGlassCustomizeDialog(
+                    glassStyle = glassStyle,
+                    glassTransparency = glassTransparency,
+                    glassBlur = glassBlur,
+                    glassRefraction = glassRefraction,
+                    onGlassStyleChange = { next ->
+                        glassStyle = next
+                        PENGU_GLASS_STYLE.updateInt(next)
+                    },
+                    onTransparencyChange = { iv ->
+                        glassTransparency = iv
+                        PENGU_GLASS_TRANSPARENCY.updateInt(iv)
+                    },
+                    onBlurChange = { iv ->
+                        glassBlur = iv
+                        PENGU_GLASS_BLUR.updateInt(iv)
+                    },
+                    onRefractionChange = { iv ->
+                        glassRefraction = iv
+                        PENGU_GLASS_REFRACTION.updateInt(iv)
+                    },
+                    onReset = {
+                        glassStyle = 0
+                        glassTransparency = 72
+                        glassBlur = 4
+                        glassRefraction = 20
+                        PENGU_GLASS_STYLE.updateInt(0)
+                        PENGU_GLASS_TRANSPARENCY.updateInt(72)
+                        PENGU_GLASS_BLUR.updateInt(4)
+                        PENGU_GLASS_REFRACTION.updateInt(20)
+                    },
+                    onDismiss = { showGlassDialog = false },
+                )
+            }
+
+            if (showFontDialog) {
+                val hasCustomFont = customFontPath.isNotBlank() && File(customFontPath).exists()
+                AppFontPickerDialog(
+                    selectedIndex = appFontIdx,
+                    customFontPath = customFontPath,
+                    customFontName = customFontName,
+                    hasCustomFont = hasCustomFont,
+                    onSelect = { idx ->
+                        appFontIdx = idx
+                        PENGU_APP_FONT.updateInt(idx)
+                    },
+                    onUploadCustomFont = {
+                        fontPickerLauncher.launch(
+                            arrayOf(
+                                "font/ttf",
+                                "font/otf",
+                                "application/x-font-ttf",
+                                "application/x-font-opentype",
+                                "application/octet-stream",
+                                "*/*",
+                            )
+                        )
+                    },
+                    onDismiss = { showFontDialog = false },
+                )
             }
         },
     )

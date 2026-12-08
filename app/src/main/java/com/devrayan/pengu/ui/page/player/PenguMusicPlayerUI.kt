@@ -135,7 +135,7 @@ import com.devrayan.pengu.util.PenguColorExtractor
 import com.devrayan.pengu.util.PenguLyricsUtil
 import com.devrayan.pengu.util.PreferenceUtil.getInt
 import com.devrayan.pengu.util.PreferenceUtil.updateInt
-import com.devrayan.pengu.util.RingtoneToolsUtil
+import com.devrayan.pengu.util.formatClock
 import com.devrayan.pengu.util.toFileSizeText
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -358,14 +358,6 @@ fun PenguMusicPlayerView(
                             expanded = showMoreMenu,
                             onDismissRequest = { showMoreMenu = false },
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("Ringtone Maker") },
-                                leadingIcon = { Icon(Icons.Rounded.NotificationsActive, null) },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onOpenTools(info.videoPath)
-                                },
-                            )
                             DropdownMenuItem(
                                 text = { Text("Share Track") },
                                 leadingIcon = { Icon(Icons.Rounded.Share, null) },
@@ -713,7 +705,7 @@ private fun PenguSongMainView(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = RingtoneToolsUtil.formatClock((playback.positionMs / 1000L).coerceAtLeast(0L)),
+                text = formatClock((playback.positionMs / 1000L).coerceAtLeast(0L)),
                 fontSize = 11.sp,
                 color = Color.White.copy(alpha = 0.78f),
                 fontWeight = FontWeight.Medium,
@@ -745,7 +737,7 @@ private fun PenguSongMainView(
             }
 
             Text(
-                text = RingtoneToolsUtil.formatClock((playback.durationMs / 1000L).coerceAtLeast(0L)),
+                text = formatClock((playback.durationMs / 1000L).coerceAtLeast(0L)),
                 fontSize = 11.sp,
                 color = Color.White.copy(alpha = 0.78f),
                 fontWeight = FontWeight.Medium,
@@ -887,7 +879,7 @@ private fun PenguSongMainView(
                 label =
                     when {
                         playback.abLoopStartMs != null && playback.abLoopEndMs != null ->
-                            "A-B ${RingtoneToolsUtil.formatClock(playback.abLoopStartMs / 1000L)}-${RingtoneToolsUtil.formatClock(playback.abLoopEndMs / 1000L)}"
+                            "A-B ${formatClock(playback.abLoopStartMs / 1000L)}-${formatClock(playback.abLoopEndMs / 1000L)}"
                         playback.abLoopStartMs != null -> "A set • Tap B"
                         else -> "A-B Loop"
                     },

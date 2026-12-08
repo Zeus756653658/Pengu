@@ -11,9 +11,11 @@ import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,17 +39,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,6 +74,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -94,11 +102,17 @@ import com.devrayan.pengu.ui.common.LocalDarkTheme
 import com.devrayan.pengu.util.AUDIO_REGEX
 import com.devrayan.pengu.util.DatabaseUtil
 import com.devrayan.pengu.util.FileUtil.getFileSize
+import com.devrayan.pengu.util.NetworkDiagnostics
+import com.devrayan.pengu.util.OnlineMusicBetaService
+import com.devrayan.pengu.util.OnlineMusicTrack
 import com.devrayan.pengu.util.PenguAudioManager
-import com.devrayan.pengu.util.RingtoneToolsUtil
+import com.devrayan.pengu.util.PenguPlaylistStore
+import com.devrayan.pengu.util.hasKnownCoverArt
+import com.devrayan.pengu.util.loadEmbeddedArtBytes
 import com.devrayan.pengu.util.toFileSizeText
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private fun requiredAudioPermission(): String =
@@ -176,11 +190,10 @@ private fun queryDeviceAudioTracks(context: Context): List<DownloadedVideoInfo> 
  * Top-level Music Player hub accessible directly from the main bottom pill bar between
  * Downloads and Settings. Displays both Pengu-downloaded tracks and device storage MP3/audio files.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun MusicLibraryPage(
     onOpenPlayer: (Int) -> Unit,
-    onOpenRingtoneMaker: (String) -> Unit,
     onNavigateToDownloads: () -> Unit,
 ) {
     val isDark = LocalDarkTheme.current.isDarkTheme()
@@ -189,8 +202,22 @@ fun MusicLibraryPage(
     val lifecycleOwner = LocalLifecycleOwner.current
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    val scope = rememberCoroutineScope()
     var audioPermGranted by remember { mutableStateOf(hasAudioPermission(context)) }
-    var selectedFilter by rememberSaveable { mutableIntStateOf(0) } // 0 = All, 1 = Downloaded, 2 = On Device
+    var selectedFilter by rememberSaveable { mutableIntStateOf(0) } // 0=All, 1=Downloaded, 2=On Device, 3=Playlists, 4=Online(Beta)
+
+    var playlists by remember { mutableStateOf(PenguPlaylistStore.loadPlaylists()) }
+    var showPlaylistSheet by remember { mutableStateOf(false) }
+    var playlistTargetTrack by remember { mutableStateOf<DownloadedVideoInfo?>(null) }
+    var showEchoSearch by rememberSaveable { mutableStateOf(false) }
+    var showFilterMenu by remember { mutableStateOf(false) }
+    var actionSheetTrack by remember { mutableStateOf<DownloadedVideoInfo?>(null) }
+
+    var onlineQuery by rememberSaveable { mutableStateOf("") }
+    var onlineResults by remember { mutableStateOf<List<OnlineMusicTrack>>(emptyList()) }
+    var isSearchingOnline by remember { mutableStateOf(false) }
+    var onlineError by remember { mutableStateOf<String?>(null) }
+    var resolvingOnlineId by remember { mutableStateOf<String?>(null) }
 
     val permissionLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -248,6 +275,41 @@ fun MusicLibraryPage(
         PenguAudioManager.updateLibraryTracks(allAudioTracks)
     }
 
+    val verifiedCoverPaths by
+        produceState(initialValue = emptySet<String>(), key1 = allAudioTracks) {
+            value =
+                withContext(Dispatchers.IO) {
+                    allAudioTracks
+                        .filter { track ->
+                            val thumb = track.thumbnailUrl
+                            when {
+                                thumb.startsWith("http://", true) || thumb.startsWith("https://", true) -> true
+                                thumb.startsWith("content://", true) -> {
+                                    val readable =
+                                        runCatching {
+                                            context.contentResolver.openInputStream(Uri.parse(thumb))?.use { true }
+                                                ?: false
+                                        }.getOrDefault(false)
+                                    readable || loadEmbeddedArtBytes(track.videoPath) != null
+                                }
+                                else -> loadEmbeddedArtBytes(track.videoPath) != null
+                            }
+                        }
+                        .map { it.videoPath }
+                        .toSet()
+                }
+        }
+
+    val coverArtTracks =
+        remember(allAudioTracks, verifiedCoverPaths) {
+            allAudioTracks.filter { it.videoPath in verifiedCoverPaths }
+        }
+
+    val allTracksByPath =
+        remember(allAudioTracks) {
+            allAudioTracks.associateBy { it.videoPath }
+        }
+
     val playback by PenguAudioManager.state.collectAsStateWithLifecycle()
 
     Scaffold(
@@ -255,25 +317,91 @@ fun MusicLibraryPage(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
+            val activeFilterLabel =
+                when (selectedFilter) {
+                    1 -> "Downloaded"
+                    2 -> "On Device"
+                    3 -> "Playlists"
+                    4 -> "Online"
+                    else -> "All"
+                }
             TopAppBar(
                 title = {
-                    Text(
-                        text = "Music",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Library",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 24.sp,
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                        ) {
+                            Text(
+                                text = activeFilterLabel,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
                 },
                 actions = {
                     IconButton(
                         onClick = {
                             view.slightHapticFeedback()
-                            onOpenRingtoneMaker(playback.mediaInfo?.videoPath.orEmpty())
+                            showEchoSearch = true
                         }
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.NotificationsActive,
-                            contentDescription = "Ringtone Maker",
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Search Music",
                         )
+                    }
+                    Box {
+                        IconButton(
+                            onClick = {
+                                view.slightHapticFeedback()
+                                showFilterMenu = true
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Filter Library",
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showFilterMenu,
+                            onDismissRequest = { showFilterMenu = false },
+                        ) {
+                            val menuFilters =
+                                listOf(
+                                    0 to "All (${allAudioTracks.size})",
+                                    1 to "Downloaded (${downloadedTracks.size})",
+                                    2 to "On Device (${uniqueDeviceTracks.size})",
+                                    3 to "Playlists (${playlists.size})",
+                                    4 to "Online (Beta)",
+                                )
+                            menuFilters.forEach { (idx, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label, fontWeight = if (selectedFilter == idx) FontWeight.Bold else FontWeight.Normal) },
+                                    trailingIcon = {
+                                        if (selectedFilter == idx) {
+                                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        }
+                                    },
+                                    onClick = {
+                                        view.slightHapticFeedback()
+                                        selectedFilter = idx
+                                        showFilterMenu = false
+                                    },
+                                )
+                            }
+                        }
                     }
                 },
                 colors =
@@ -296,186 +424,21 @@ fun MusicLibraryPage(
                 ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Active Now Playing Card OR Hero Launch Card
-            item {
-                val activeInfo = playback.mediaInfo
-                val artBitmap =
-                    remember(playback.embeddedArtBytes) {
-                        playback.embeddedArtBytes?.let { bytes ->
-                            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
-                                .getOrNull()
-                        }
-                    }
-
-                Box(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        Color(0xFF4F46E5),
-                                        Color(0xFF7C3AED),
-                                        Color(0xFFEC4899),
-                                    )
-                                )
-                            )
-                            .clickable {
-                                val target = activeInfo ?: allAudioTracks.firstOrNull()
-                                if (target != null) {
-                                    view.slightHapticFeedback()
-                                    if (activeInfo == null) {
-                                        PenguAudioManager.loadAndPlay(target, preserveQueue = false)
-                                    }
-                                    onOpenPlayer(target.id)
-                                }
-                            }
-                            .padding(18.dp)
-                ) {
-                    if (activeInfo != null && playback.isAudioOnly) {
-                        val progress =
-                            if (playback.durationMs > 0) {
-                                (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
-                            } else 0f
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier =
-                                        Modifier.size(58.dp)
-                                            .clip(RoundedCornerShape(15.dp))
-                                            .background(Color.White.copy(alpha = 0.2f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    when {
-                                        artBitmap != null ->
-                                            Image(
-                                                bitmap = artBitmap.asImageBitmap(),
-                                                contentDescription = null,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                        activeInfo.thumbnailUrl.isNotBlank() ->
-                                            AsyncImage(
-                                                model = activeInfo.thumbnailUrl,
-                                                contentDescription = null,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                        else ->
-                                            Icon(
-                                                Icons.Rounded.MusicNote,
-                                                null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(28.dp),
-                                            )
-                                    }
-                                }
-                                Spacer(Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "NOW PLAYING",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 1.sp,
-                                        color = Color.White.copy(alpha = 0.8f),
-                                    )
-                                    Text(
-                                        text = activeInfo.videoTitle,
-                                        fontSize = 17.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text =
-                                            listOfNotNull(
-                                                    playback.artistTag.takeIf { it.isNotBlank() },
-                                                    "${RingtoneToolsUtil.formatClockMs(playback.positionMs.toLong())} / ${RingtoneToolsUtil.formatClockMs(playback.durationMs.toLong())}",
-                                                )
-                                                .joinToString(" • "),
-                                        fontSize = 12.sp,
-                                        color = Color.White.copy(alpha = 0.82f),
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                color = Color.White,
-                                trackColor = Color.White.copy(alpha = 0.25f),
-                                modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    IconButton(onClick = { PenguAudioManager.skipToPrevious() }) {
-                                        Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White)
-                                    }
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = Color.White,
-                                        modifier =
-                                            Modifier.size(42.dp)
-                                                .clip(CircleShape)
-                                                .clickable { PenguAudioManager.togglePlayPause() },
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector =
-                                                    if (playback.isPlaying) Icons.Rounded.Pause
-                                                    else Icons.Rounded.PlayArrow,
-                                                contentDescription = null,
-                                                tint = Color(0xFF4F46E5),
-                                            )
-                                        }
-                                    }
-                                    IconButton(onClick = { PenguAudioManager.skipToNext() }) {
-                                        Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White)
-                                    }
-                                }
-
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color.White.copy(alpha = 0.22f),
-                                    modifier =
-                                        Modifier.clip(CircleShape).clickable {
-                                            onOpenPlayer(activeInfo.id)
-                                        },
-                                ) {
-                                    Text(
-                                        text = "Full Player",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Pengu Music Player",
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
-                            )
-                            Text(
-                                text =
-                                    if (allAudioTracks.isEmpty())
-                                        "Download MP3s or allow Music Access to play songs stored on your device."
-                                    else "${allAudioTracks.size} tracks ready • Equalizer & Live Controls",
-                                fontSize = 13.sp,
-                                color = Color.White.copy(alpha = 0.88f),
-                            )
-                        }
-                    }
+            // Stacked Cover-Art Card Deck (shows only tracks with cover artwork)
+            if (selectedFilter != 4 && coverArtTracks.isNotEmpty()) {
+                item {
+                    StackedCoverCardDeck(
+                        coverTracks = coverArtTracks,
+                        activePlayingPath = playback.mediaInfo?.videoPath,
+                        onPlayTrack = { track ->
+                            PenguAudioManager.loadAndPlay(track, preserveQueue = false)
+                            onOpenPlayer(track.id)
+                        },
+                        onAddToPlaylist = { track ->
+                            playlistTargetTrack = track
+                            showPlaylistSheet = true
+                        },
+                    )
                 }
             }
 
@@ -556,9 +519,9 @@ fun MusicLibraryPage(
                                 PenguAudioManager.loadAndPlay(first, preserveQueue = false)
                                 onOpenPlayer(first.id)
                             },
-                            modifier = Modifier.weight(1f).height(48.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
                             shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             colors =
                                 ButtonDefaults.buttonColors(
                                     containerColor = Color(0xFF6366F1),
@@ -576,76 +539,125 @@ fun MusicLibraryPage(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                    }
+                }
+            }
 
-                        OutlinedButton(
-                            onClick = {
-                                view.slightHapticFeedback()
-                                onOpenRingtoneMaker(
-                                    playback.mediaInfo?.videoPath ?: displayedTracks.first().videoPath
-                                )
-                            },
-                            modifier = Modifier.weight(1f).height(48.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+            if (selectedFilter == 4) {
+                item {
+                    OnlineMusicBetaHeaderCard(
+                        query = onlineQuery,
+                        onQueryChange = { onlineQuery = it },
+                        onSearch = {
+                            if (onlineQuery.isBlank() || isSearchingOnline) return@OnlineMusicBetaHeaderCard
+                            isSearchingOnline = true
+                            onlineError = null
+                            scope.launch {
+                                OnlineMusicBetaService.searchTracks(context, onlineQuery)
+                                    .onSuccess { onlineResults = it }
+                                    .onFailure {
+                                        onlineError = NetworkDiagnostics.classifyError(it).userMessage
+                                    }
+                                isSearchingOnline = false
+                            }
+                        },
+                        onQuickSearch = { quickTag ->
+                            onlineQuery = quickTag
+                            if (!isSearchingOnline) {
+                                isSearchingOnline = true
+                                onlineError = null
+                                scope.launch {
+                                    OnlineMusicBetaService.searchTracks(context, quickTag)
+                                        .onSuccess { onlineResults = it }
+                                        .onFailure {
+                                            onlineError = NetworkDiagnostics.classifyError(it).userMessage
+                                        }
+                                    isSearchingOnline = false
+                                }
+                            }
+                        },
+                        isSearching = isSearchingOnline,
+                        errorMessage = onlineError,
+                        isDark = isDark,
+                    )
+                }
+                items(onlineResults, key = { it.id }) { onlineTrack ->
+                    OnlineTrackResultRow(
+                        track = onlineTrack,
+                        isResolving = resolvingOnlineId == onlineTrack.id,
+                        isDark = isDark,
+                        onPlay = {
+                            if (resolvingOnlineId != null) return@OnlineTrackResultRow
+                            resolvingOnlineId = onlineTrack.id
+                            onlineError = null
+                            scope.launch {
+                                OnlineMusicBetaService.resolveStreamUrl(context, onlineTrack.webpageUrl)
+                                    .onSuccess { streamUrl ->
+                                        val info =
+                                            DownloadedVideoInfo(
+                                                id = -(onlineTrack.id.hashCode().let { if (it == 0) 1 else kotlin.math.abs(it) }),
+                                                videoTitle = onlineTrack.title,
+                                                videoAuthor = onlineTrack.artist,
+                                                videoUrl = onlineTrack.webpageUrl,
+                                                thumbnailUrl = onlineTrack.thumbnailUrl,
+                                                videoPath = streamUrl,
+                                                extractor = "OnlineBeta",
+                                            )
+                                        PenguAudioManager.loadAndPlay(info, preserveQueue = false)
+                                        onOpenPlayer(info.id)
+                                    }
+                                    .onFailure {
+                                        onlineError = NetworkDiagnostics.classifyError(it).userMessage
+                                    }
+                                resolvingOnlineId = null
+                            }
+                        },
+                    )
+                }
+            } else if (selectedFilter == 3) {
+                item {
+                    LibraryPlaylistsHeaderSection(
+                        playlists = playlists,
+                        isDark = isDark,
+                        onQuickFilter = { filterIdx -> selectedFilter = filterIdx },
+                        onCreatePlaylist = {
+                            playlistTargetTrack = null
+                            showPlaylistSheet = true
+                        },
+                    )
+                }
+                if (playlists.isEmpty()) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = if (isDark) Color(0xFF181822) else Color(0xFFF8FAFC),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Icon(Icons.Rounded.NotificationsActive, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
                             Text(
-                                "Ringtone Maker",
-                                fontWeight = FontWeight.SemiBold,
+                                text = "No playlists yet. Tap + on any song card or create a new playlist above.",
                                 fontSize = 13.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(20.dp),
                             )
                         }
                     }
-                }
-            }
-
-            // Library Source Filter Pills (All | Downloaded | On Device)
-            if (allAudioTracks.isNotEmpty() && audioPermGranted) {
-                item {
-                    val filters =
-                        listOf(
-                            0 to "All (${allAudioTracks.size})",
-                            1 to "Downloaded (${downloadedTracks.size})",
-                            2 to "On Device (${uniqueDeviceTracks.size})",
+                } else {
+                    items(playlists, key = { it.id }) { pl ->
+                        PlaylistSummaryCard(
+                            playlist = pl,
+                            allTracksByPath = allTracksByPath,
+                            isDark = isDark,
+                            onPlayPlaylist = { tracks ->
+                                PenguAudioManager.playCustomPlaylist(tracks, 0)
+                                onOpenPlayer(tracks.first().id)
+                            },
+                            onDeletePlaylist = {
+                                playlists = PenguPlaylistStore.deletePlaylist(pl.id)
+                            },
                         )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        filters.forEach { (idx, label) ->
-                            val selected = selectedFilter == idx
-                            Surface(
-                                onClick = {
-                                    view.slightHapticFeedback()
-                                    selectedFilter = idx
-                                },
-                                shape = CircleShape,
-                                color =
-                                    if (selected) Color(0xFF6366F1)
-                                    else if (isDark) Color(0xFF181822) else Color(0xFFF1F5F9),
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color =
-                                        if (selected) Color.White
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                )
-                            }
-                        }
                     }
                 }
-            }
-
-            if (displayedTracks.isEmpty()) {
+            } else if (displayedTracks.isEmpty()) {
                 item {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
@@ -679,11 +691,11 @@ fun MusicLibraryPage(
                                     Text("Downloads")
                                 }
                                 Button(
-                                    onClick = { onOpenRingtoneMaker("") },
+                                    onClick = { showEchoSearch = true },
                                     colors =
                                         ButtonDefaults.buttonColors(containerColor = Color(0xFF6366F1)),
                                 ) {
-                                    Text("Ringtone Maker")
+                                    Text("Search Online")
                                 }
                             }
                         }
@@ -703,11 +715,17 @@ fun MusicLibraryPage(
                                 else -> Color(0xFFF8FAFC)
                             },
                         modifier =
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable {
-                                view.slightHapticFeedback()
-                                PenguAudioManager.loadAndPlay(track, preserveQueue = false)
-                                onOpenPlayer(track.id)
-                            },
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).combinedClickable(
+                                onClick = {
+                                    view.slightHapticFeedback()
+                                    PenguAudioManager.loadAndPlay(track, preserveQueue = false)
+                                    onOpenPlayer(track.id)
+                                },
+                                onLongClick = {
+                                    view.slightHapticFeedback()
+                                    actionSheetTrack = track
+                                },
+                            ),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -769,6 +787,19 @@ fun MusicLibraryPage(
                             IconButton(
                                 onClick = {
                                     view.slightHapticFeedback()
+                                    actionSheetTrack = track
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "Track Options",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    view.slightHapticFeedback()
                                     if (isCurrent) {
                                         PenguAudioManager.togglePlayPause()
                                     } else {
@@ -789,5 +820,48 @@ fun MusicLibraryPage(
                 }
             }
         }
+    }
+
+    if (showEchoSearch) {
+        EchoSearchOverlay(
+            allAudioTracks = allAudioTracks,
+            isDark = isDark,
+            onClose = { showEchoSearch = false },
+            onPlayLocalTrack = { track ->
+                PenguAudioManager.loadAndPlay(track, preserveQueue = false)
+                onOpenPlayer(track.id)
+            },
+            onPlayOnlineTrack = { info ->
+                PenguAudioManager.loadAndPlay(info, preserveQueue = false)
+                onOpenPlayer(info.id)
+            },
+            onLongPressTrack = { track -> actionSheetTrack = track },
+        )
+    }
+
+    actionSheetTrack?.let { target ->
+        SongActionBottomSheet(
+            track = target,
+            isDark = isDark,
+            onDismiss = { actionSheetTrack = null },
+            onAddToPlaylist = {
+                playlistTargetTrack = it
+                showPlaylistSheet = true
+            },
+        )
+    }
+
+    if (showPlaylistSheet) {
+        AddToPlaylistBottomSheet(
+            track = playlistTargetTrack,
+            playlists = playlists,
+            onDismiss = { showPlaylistSheet = false },
+            onCreateAndAdd = { name, trackPath ->
+                playlists = PenguPlaylistStore.createPlaylist(name, trackPath)
+            },
+            onAddToExisting = { playlistId, trackPath ->
+                playlists = PenguPlaylistStore.addTrackToPlaylist(playlistId, trackPath)
+            },
+        )
     }
 }

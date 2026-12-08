@@ -18,6 +18,72 @@
 
 ---
 
+## 📸 Screenshots
+
+### Downloader & Home
+<table>
+  <tr>
+    <td align="center">
+      <img src="assets/screenshots/home.jpg" width="210" alt="Home Hub" /><br />
+      <sub><b>Home Hub</b></sub>
+    </td>
+    <td align="center">
+      <img src="assets/screenshots/format-selection.jpg" width="210" alt="Format Selection" /><br />
+      <sub><b>Format Selection</b></sub>
+    </td>
+    <td align="center">
+      <img src="assets/screenshots/progress.jpg" width="210" alt="Live Progress" /><br />
+      <sub><b>Live Progress</b></sub>
+    </td>
+    <td align="center">
+      <img src="assets/screenshots/recent-downloads.jpg" width="210" alt="Recent Downloads" /><br />
+      <sub><b>Recent Downloads</b></sub>
+    </td>
+  </tr>
+</table>
+
+### Music Player & Audio
+<table>
+  <tr>
+    <td align="center">
+      <img src="assets/screenshots/music-player.jpg" width="210" alt="Music Player" /><br />
+      <sub><b>Music Player</b></sub>
+    </td>
+    <td align="center">
+      <img src="assets/screenshots/music-lyrics.jpg" width="210" alt="Synchronized Lyrics" /><br />
+      <sub><b>Synced Lyrics</b></sub>
+    </td>
+    <td align="center">
+      <img src="assets/screenshots/music-soundfx.jpg" width="210" alt="Equalizer & SoundFX" /><br />
+      <sub><b>SoundFX &amp; EQ</b></sub>
+    </td>
+    <td align="center">
+      <img src="assets/screenshots/downloads-storage.jpg" width="210" alt="Downloads & Storage" /><br />
+      <sub><b>Downloads &amp; Storage</b></sub>
+    </td>
+  </tr>
+</table>
+
+### Settings & Navigation
+<table>
+  <tr>
+    <td align="center">
+      <img src="assets/screenshots/settings-hub.jpg" width="210" alt="Settings Hub" /><br />
+      <sub><b>Settings Hub</b></sub>
+    </td>
+    <td align="center">
+      <img src="assets/screenshots/menu-drawer.jpg" width="210" alt="Navigation Drawer" /><br />
+      <sub><b>Menu Drawer</b></sub>
+    </td>
+    <td align="center">
+      <img src="assets/screenshots/about.jpg" width="210" alt="About Pengu" /><br />
+      <sub><b>About</b></sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## ✨ Features
 
 - **Multi-Platform Support**: Download videos and audio from YouTube, Instagram, Twitter/X, TikTok, Reddit, Facebook, Vimeo, and over 1,000+ sites supported by [yt-dlp](https://github.com/yt-dlp/yt-dlp).

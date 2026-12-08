@@ -13,6 +13,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
@@ -21,6 +23,10 @@ import androidx.compose.ui.text.style.TextDirection
 import com.google.android.material.color.MaterialColors
 import com.devrayan.pengu.ui.common.LocalDynamicColorSwitch
 import com.devrayan.pengu.ui.common.LocalFixedColorRoles
+import com.devrayan.pengu.ui.common.intState
+import com.devrayan.pengu.ui.common.stringState
+import com.devrayan.pengu.util.PENGU_APP_FONT
+import com.devrayan.pengu.util.PENGU_CUSTOM_FONT_PATH
 import com.kyant.monet.LocalTonalPalettes
 import com.kyant.monet.dynamicColorScheme
 
@@ -191,8 +197,16 @@ fun PenguTheme(
             else this
         }
 
+    val appFontIdx by PENGU_APP_FONT.intState
+    val customFontPath by PENGU_CUSTOM_FONT_PATH.stringState
+    val appFontFamily = remember(appFontIdx, customFontPath) {
+        resolveAppFontFamily(appFontIdx, customFontPath)
+    }
+    val dynamicTypography = remember(appFontFamily) { typographyFor(appFontFamily) }
+
     val textStyle =
         LocalTextStyle.current.copy(
+            fontFamily = appFontFamily,
             lineBreak = LineBreak.Paragraph,
             textDirection = TextDirection.Content,
         )
@@ -205,7 +219,7 @@ fun PenguTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = Typography,
+            typography = dynamicTypography,
             shapes = Shapes,
             content = content,
         )
