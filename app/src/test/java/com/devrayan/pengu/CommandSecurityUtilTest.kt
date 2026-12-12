@@ -1,6 +1,7 @@
 package com.devrayan.pengu.util
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,9 +39,10 @@ class CommandSecurityUtilTest {
     }
 
     @Test
-    fun `safeYoutubeDLRequest includes end-of-options marker and rejects bad urls`() {
+    fun `safeYoutubeDLRequest does not insert an end-of-options marker and rejects bad urls`() {
         val req = CommandSecurityUtil.safeYoutubeDLRequest("https://youtu.be/dQw4w9WgXcQ")
-        assertTrue(req.buildCommand().contains("--"))
+        assertFalse(req.buildCommand().contains("--"))
+        assertTrue(req.buildCommand().contains("https://youtu.be/dQw4w9WgXcQ"))
 
         val threw =
             runCatching { CommandSecurityUtil.safeYoutubeDLRequest("--exec=sh") }.isFailure
