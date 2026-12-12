@@ -54,25 +54,25 @@ object CommandSecurityUtil {
             .mapNotNull { sanitizeMediaUrl(it) }
 
     /**
-     * Builds a [YoutubeDLRequest] with validated HTTP(S) URL(s) and an explicit `--` end-of-flags
-     * separator so yt-dlp never parses URL arguments as CLI options.
+     * Builds a [YoutubeDLRequest] with a validated HTTP(S) URL. Rejecting leading dashes prevents
+     * URL-based option injection without changing the wrapper's option/URL argument ordering.
      */
     fun safeYoutubeDLRequest(url: String): YoutubeDLRequest {
         val safeUrl =
             sanitizeMediaUrl(url)
                 ?: throw SecurityException("Blocked unsafe or non-HTTP(S) download URL")
-        return YoutubeDLRequest(safeUrl).apply { addOption("--") }
+        return YoutubeDLRequest(safeUrl)
     }
 
     /**
-     * Builds a multi-URL [YoutubeDLRequest] with validated HTTP(S) URLs and `--` separator.
+     * Builds a multi-URL [YoutubeDLRequest] with validated HTTP(S) URLs.
      */
     fun safeYoutubeDLRequest(urls: List<String>): YoutubeDLRequest {
         val safeUrls = urls.mapNotNull { sanitizeMediaUrl(it) }
         if (safeUrls.isEmpty() || safeUrls.size != urls.size) {
             throw SecurityException("Blocked unsafe or non-HTTP(S) download URL in batch")
         }
-        return YoutubeDLRequest(safeUrls).apply { addOption("--") }
+        return YoutubeDLRequest(safeUrls)
     }
 
     /**
