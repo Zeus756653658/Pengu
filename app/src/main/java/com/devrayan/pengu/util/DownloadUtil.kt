@@ -130,6 +130,7 @@ object DownloadUtil {
         playerClientProfile: String?,
         skipTranslatedSubs: Boolean,
         jsRuntime: YoutubeExtractorHelper.JsRuntimeInfo?,
+        poTokenConfig: YoutubeExtractorHelper.PoTokenConfig = YoutubeExtractorHelper.PoTokenConfig(),
     ): YoutubeDLRequest =
         apply {
             addOption("--no-cache-dir")
@@ -140,6 +141,7 @@ object DownloadUtil {
                 YoutubeExtractorHelper.buildYoutubeExtractorArgs(
                     playerClients = playerClientProfile,
                     skipTranslatedSubs = skipTranslatedSubs,
+                    poTokenConfig = poTokenConfig,
                 )?.let { addOption("--extractor-args", it) }
             } else if (skipTranslatedSubs) {
                 addOption("--extractor-args", "youtube:skip=translated_subs")
@@ -173,8 +175,10 @@ object DownloadUtil {
             App.ensureYtDlpReady(context)
             val jsRuntime =
                 YoutubeExtractorHelper.detectAvailableJsRuntime(context.applicationInfo.nativeLibraryDir)
+            val isYouTube = YoutubeExtractorHelper.isYouTubeUrl(url)
+            val poTokenConfig = YoutubeExtractorHelper.PoTokenConfig()
             val clientProfiles: List<String?> =
-                if (YoutubeExtractorHelper.isYouTubeUrl(url)) {
+                if (isYouTube) {
                     YoutubeExtractorHelper.youtubeClientFallbackOrder(jsRuntime != null)
                 } else {
                     listOf(null)
@@ -182,7 +186,9 @@ object DownloadUtil {
 
             var lastResult: Result<VideoInfo> =
                 Result.failure(Throwable(context.getString(R.string.fetch_info_error_msg)))
-            for (clientProfile in clientProfiles) {
+            for ((index, clientProfile) in clientProfiles.withIndex()) {
+                val attemptNumber = index + 1
+                val hasNextClient = index < clientProfiles.lastIndex
                 val attemptResult =
                     with(preferences) {
                         val request =
@@ -207,6 +213,7 @@ object DownloadUtil {
                                     playerClientProfile = clientProfile,
                                     skipTranslatedSubs = autoSubtitle && !autoTranslatedSubtitles,
                                     jsRuntime = jsRuntime,
+                                    poTokenConfig = poTokenConfig,
                                 )
                                 if (playlistIndex != null) {
                                     addOption("--playlist-items", playlistIndex)
@@ -221,12 +228,72 @@ object DownloadUtil {
                         getVideoInfo(request, taskKey)
                     }
                 lastResult = attemptResult
-                if (attemptResult.isSuccess) return@executeWithNetworkRetry attemptResult
-                val err = attemptResult.exceptionOrNull() ?: break
-                if (err is YoutubeDL.CanceledException || !YoutubeExtractorHelper.isChallengeOrFormatFailure(err)) {
+                if (attemptResult.isSuccess) {
+                    val info = attemptResult.getOrThrow()
+                    val usableFormats = YoutubeExtractorHelper.countUsableMediaFormats(info)
+                    if (isYouTube && !info.formats.isNullOrEmpty() && usableFormats == 0 && hasNextClient) {
+                        Log.w(
+                            TAG,
+                            YoutubeExtractorHelper.formatAttemptLog(
+                                stage = "extract",
+                                attempt = attemptNumber,
+                                totalAttempts = clientProfiles.size,
+                                playerClient = clientProfile,
+                                usableFormatCount = usableFormats,
+                                poTokenStatus = poTokenConfig.statusLabel,
+                                httpStatus = null,
+                                fallbackReason = "sabr_missing_url",
+                                result = "retry_next_client",
+                            ),
+                        )
+                        lastResult =
+                            Result.failure(
+                                YoutubeDLException("No usable download URLs returned for YouTube formats.")
+                            )
+                        continue
+                    }
+                    Log.i(
+                        TAG,
+                        YoutubeExtractorHelper.formatAttemptLog(
+                            stage = "extract",
+                            attempt = attemptNumber,
+                            totalAttempts = clientProfiles.size,
+                            playerClient = clientProfile,
+                            usableFormatCount = usableFormats,
+                            poTokenStatus = poTokenConfig.statusLabel,
+                            httpStatus = null,
+                            fallbackReason = null,
+                            result = "success",
+                        ),
+                    )
                     return@executeWithNetworkRetry attemptResult
                 }
-                Log.w(TAG, "fetchVideoInfoFromUrl: client=$clientProfile failed (${err.message}), trying fallback")
+                val err = attemptResult.exceptionOrNull() ?: break
+                val fallbackReason =
+                    if (isYouTube && err !is YoutubeDL.CanceledException) {
+                        YoutubeExtractorHelper.classifyFallbackReason(err)
+                    } else {
+                        null
+                    }
+                val httpStatus = YoutubeExtractorHelper.extractHttpStatus(err)
+                val shouldRetry = hasNextClient && fallbackReason != null
+                Log.w(
+                    TAG,
+                    YoutubeExtractorHelper.formatAttemptLog(
+                        stage = "extract",
+                        attempt = attemptNumber,
+                        totalAttempts = clientProfiles.size,
+                        playerClient = clientProfile,
+                        usableFormatCount = null,
+                        poTokenStatus = poTokenConfig.statusLabel,
+                        httpStatus = httpStatus,
+                        fallbackReason = fallbackReason,
+                        result = if (shouldRetry) "retry_next_client" else "abort",
+                    ) + " detail=" + YoutubeExtractorHelper.redactForLog(err.message),
+                )
+                if (!shouldRetry) {
+                    return@executeWithNetworkRetry attemptResult
+                }
             }
             lastResult
         }
@@ -494,14 +561,21 @@ object DownloadUtil {
         this.addOption("--downloader", "libaria2c.so")
 
     private fun YoutubeDLRequest.addOptionsForVideoDownloads(
-        downloadPreferences: DownloadPreferences
+        downloadPreferences: DownloadPreferences,
+        useFallbackFormatSelector: Boolean = false,
     ): YoutubeDLRequest =
         this.apply {
             downloadPreferences.run {
                 addOption("--add-metadata")
                 addOption("--no-embed-info-json")
                 if (formatIdString.isNotEmpty()) {
-                    addOption("-f", formatIdString)
+                    val formatSelector =
+                        if (useFallbackFormatSelector) {
+                            YoutubeExtractorHelper.buildVideoFormatSelector(formatIdString)
+                        } else {
+                            formatIdString
+                        }
+                    addOption("-f", formatSelector)
                     if (mergeAudioStream) {
                         addOption("--audio-multistreams")
                     }
@@ -511,9 +585,6 @@ object DownloadUtil {
                 if (downloadSubtitle) {
                     if (autoSubtitle) {
                         addOption("--write-auto-subs")
-                        if (!autoTranslatedSubtitles) {
-                            addOption("--extractor-args", "youtube:skip=translated_subs")
-                        }
                     }
                     subtitleLanguage
                         .takeIf { it.isNotEmpty() }
@@ -737,15 +808,21 @@ object DownloadUtil {
                             Throwable(context.getString(R.string.fetch_info_error_msg))
                         )
                 }
+            val isYouTube = YoutubeExtractorHelper.isYouTubeUrl(url)
+            val poTokenConfig = YoutubeExtractorHelper.PoTokenConfig()
             val clientProfiles: List<String?> =
-                if (YoutubeExtractorHelper.isYouTubeUrl(url)) {
+                if (isYouTube) {
                     YoutubeExtractorHelper.youtubeClientFallbackOrder(jsRuntime != null)
                 } else {
                     listOf(null)
                 }
 
+            var currentVideoInfo: VideoInfo = videoInfo
             var lastFailure: Throwable? = null
-            for (clientProfile in clientProfiles) {
+            for ((index, clientProfile) in clientProfiles.withIndex()) {
+                val attemptNumber = index + 1
+                val hasNextClient = index < clientProfiles.lastIndex
+                val isRecoveryAttempt = index > 0
                 val request = CommandSecurityUtil.safeYoutubeDLRequest(url)
                 val pathBuilder = StringBuilder()
                 val outputBuilder = StringBuilder()
@@ -766,6 +843,7 @@ object DownloadUtil {
                         playerClientProfile = clientProfile,
                         skipTranslatedSubs = downloadSubtitle && autoSubtitle && !autoTranslatedSubtitles,
                         jsRuntime = jsRuntime,
+                        poTokenConfig = poTokenConfig,
                     )
                     if (debug) {
                         addOption("-v")
@@ -773,7 +851,7 @@ object DownloadUtil {
                     if (useDownloadArchive) {
                         val archiveFile = context.getArchiveFile()
                         val archiveFileContent = archiveFile.readText()
-                        if (archiveFileContent.contains("${videoInfo.extractor} ${videoInfo.id}")) {
+                        if (archiveFileContent.contains("${currentVideoInfo.extractor} ${currentVideoInfo.id}")) {
                             return Result.failure(
                                 YoutubeDLException(
                                     context.getString(R.string.download_archive_error)
@@ -790,7 +868,7 @@ object DownloadUtil {
 
                     if (playlistItem != 0 && downloadPlaylist) {
                         addOption("--playlist-items", playlistItem)
-                        if (subdirectoryPlaylistTitle && !videoInfo.playlist.isNullOrEmpty()) {
+                        if (subdirectoryPlaylistTitle && !currentVideoInfo.playlist.isNullOrEmpty()) {
                             outputBuilder.append(PLAYLIST_TITLE_SUBDIRECTORY_PREFIX)
                         }
                         //                    addOption("--compat-options",
@@ -805,18 +883,21 @@ object DownloadUtil {
                         addOption("--concurrent-fragments", concurrentFragments)
                     }
 
-                    if (extractAudio || (videoInfo.vcodec == "none")) {
+                    if (extractAudio || (currentVideoInfo.vcodec == "none")) {
                         if (privateDirectory) pathBuilder.append(App.privateDownloadDir)
                         else pathBuilder.append(audioDownloadDir)
                         addOptionsForAudioDownloads(
-                            id = videoInfo.id,
+                            id = currentVideoInfo.id,
                             preferences = downloadPreferences,
                             playlistUrl = playlistUrl,
                         )
                     } else {
                         if (privateDirectory) pathBuilder.append(App.privateDownloadDir)
                         else pathBuilder.append(videoDownloadDir)
-                        addOptionsForVideoDownloads(downloadPreferences)
+                        addOptionsForVideoDownloads(
+                            downloadPreferences = downloadPreferences,
+                            useFallbackFormatSelector = isRecoveryAttempt,
+                        )
                     }
                     if (sponsorBlock) {
                         addOption("--sponsorblock-remove", sponsorBlockCategory)
@@ -827,11 +908,11 @@ object DownloadUtil {
                         addOption("--convert-thumbnails", "png")
                     }
                     if (subdirectoryExtractor) {
-                        pathBuilder.append("/${videoInfo.extractorKey}")
+                        pathBuilder.append("/${currentVideoInfo.extractorKey}")
                     }
 
                     if (sdcard) {
-                        addOption("-P", context.getSdcardTempDir(videoInfo.id).absolutePath)
+                        addOption("-P", context.getSdcardTempDir(currentVideoInfo.id).absolutePath)
                     } else {
                         addOption("-P", pathBuilder.toString())
                     }
@@ -864,7 +945,11 @@ object DownloadUtil {
 
                     addOption("-o", outputBuilder.append(output).toString())
 
-                    for (s in request.buildCommand()) Log.d(TAG, s)
+                    Log.d(
+                        TAG,
+                        "downloadVideo: " +
+                            YoutubeExtractorHelper.summarizeCommandForLog(request.buildCommand()),
+                    )
                 }
                 val execResult =
                     request.runCatching {
@@ -872,9 +957,23 @@ object DownloadUtil {
                             .execute(request = this, processId = taskId, callback = progressCallback)
                     }
                 if (execResult.isSuccess) {
+                    Log.i(
+                        TAG,
+                        YoutubeExtractorHelper.formatAttemptLog(
+                            stage = "download",
+                            attempt = attemptNumber,
+                            totalAttempts = clientProfiles.size,
+                            playerClient = clientProfile,
+                            usableFormatCount = YoutubeExtractorHelper.countUsableMediaFormats(currentVideoInfo),
+                            poTokenStatus = poTokenConfig.statusLabel,
+                            httpStatus = 200,
+                            fallbackReason = null,
+                            result = "success",
+                        ),
+                    )
                     return onFinishDownloading(
                         preferences = this,
-                        videoInfo = videoInfo,
+                        videoInfo = currentVideoInfo,
                         downloadPath = pathBuilder.toString(),
                         sdcardUri = sdcardUri,
                     )
@@ -887,16 +986,95 @@ object DownloadUtil {
                     th.printStackTrace()
                     return onFinishDownloading(
                         preferences = this,
-                        videoInfo = videoInfo,
+                        videoInfo = currentVideoInfo,
                         downloadPath = pathBuilder.toString(),
                         sdcardUri = sdcardUri,
                     )
                 }
                 lastFailure = th
-                if (th is YoutubeDL.CanceledException || !YoutubeExtractorHelper.isChallengeOrFormatFailure(th)) {
+                val fallbackReason =
+                    if (isYouTube && th !is YoutubeDL.CanceledException) {
+                        YoutubeExtractorHelper.classifyFallbackReason(th)
+                    } else {
+                        null
+                    }
+                val httpStatus = YoutubeExtractorHelper.extractHttpStatus(th)
+                val shouldRetry = hasNextClient && fallbackReason != null
+                Log.w(
+                    TAG,
+                    YoutubeExtractorHelper.formatAttemptLog(
+                        stage = "download",
+                        attempt = attemptNumber,
+                        totalAttempts = clientProfiles.size,
+                        playerClient = clientProfile,
+                        usableFormatCount = YoutubeExtractorHelper.countUsableMediaFormats(currentVideoInfo),
+                        poTokenStatus = poTokenConfig.statusLabel,
+                        httpStatus = httpStatus,
+                        fallbackReason = fallbackReason,
+                        result = if (shouldRetry) "retry_next_client" else "abort",
+                    ) + " detail=" + YoutubeExtractorHelper.redactForLog(th.message),
+                )
+                if (!shouldRetry) {
                     return Result.failure(th)
                 }
-                Log.w(TAG, "downloadVideo: client=$clientProfile failed (${th.message}), trying fallback")
+                if (isYouTube && (fallbackReason == "http_403" || fallbackReason == "sabr_missing_url")) {
+                    val nextClient = clientProfiles[index + 1]
+                    val refreshRequest =
+                        CommandSecurityUtil.safeYoutubeDLRequest(url).apply {
+                            if (cookies) enableCookies(userAgentString)
+                            applyNetworkOptions(this@with, forceIpv4Fallback = false)
+                            applyYoutubeExtractorAndRuntime(
+                                url = url,
+                                playerClientProfile = nextClient,
+                                skipTranslatedSubs = downloadSubtitle && autoSubtitle && !autoTranslatedSubtitles,
+                                jsRuntime = jsRuntime,
+                                poTokenConfig = poTokenConfig,
+                            )
+                            addOption("--dump-single-json")
+                            addOption("--no-playlist")
+                            addOption("-R", "3")
+                            addOption("--socket-timeout", "15")
+                        }
+                    val refreshResult = getVideoInfo(refreshRequest, taskId)
+                    refreshResult.onSuccess { refreshed ->
+                        val refreshedCount = YoutubeExtractorHelper.countUsableMediaFormats(refreshed)
+                        if (refreshedCount > 0) {
+                            currentVideoInfo = refreshed
+                        }
+                        Log.i(
+                            TAG,
+                            YoutubeExtractorHelper.formatAttemptLog(
+                                stage = "refresh_metadata",
+                                attempt = attemptNumber + 1,
+                                totalAttempts = clientProfiles.size,
+                                playerClient = nextClient,
+                                usableFormatCount = refreshedCount,
+                                poTokenStatus = poTokenConfig.statusLabel,
+                                httpStatus = null,
+                                fallbackReason = fallbackReason,
+                                result = if (refreshedCount > 0) "refreshed" else "no_usable_formats",
+                            ),
+                        )
+                    }.onFailure { refreshErr ->
+                        if (refreshErr is YoutubeDL.CanceledException) {
+                            return Result.failure(refreshErr)
+                        }
+                        Log.w(
+                            TAG,
+                            YoutubeExtractorHelper.formatAttemptLog(
+                                stage = "refresh_metadata",
+                                attempt = attemptNumber + 1,
+                                totalAttempts = clientProfiles.size,
+                                playerClient = nextClient,
+                                usableFormatCount = null,
+                                poTokenStatus = poTokenConfig.statusLabel,
+                                httpStatus = YoutubeExtractorHelper.extractHttpStatus(refreshErr),
+                                fallbackReason = fallbackReason,
+                                result = "refresh_failed",
+                            ) + " detail=" + YoutubeExtractorHelper.redactForLog(refreshErr.message),
+                        )
+                    }
+                }
             }
             return Result.failure(
                 lastFailure ?: Throwable(context.getString(R.string.fetch_info_error_msg))

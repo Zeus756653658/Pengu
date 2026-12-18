@@ -251,6 +251,39 @@ object NetworkDiagnostics {
         }
 
         if (
+            YoutubeExtractorHelper.isPermanentVideoError(throwable)
+        ) {
+            return ClassifiedError(
+                category = ErrorCategory.YOUTUBE_UNAVAILABLE,
+                userMessage = "This video is private, restricted, or unavailable.",
+                isRetryable = false,
+                diagnosticSummary = sanitizeDiagnosticLine(raw),
+            )
+        }
+
+        if (
+            YoutubeExtractorHelper.isHttp403Failure(throwable) ||
+                YoutubeExtractorHelper.requiresPoToken(throwable) ||
+                YoutubeExtractorHelper.isSabrMissingUrl(throwable)
+        ) {
+            val message =
+                when {
+                    YoutubeExtractorHelper.requiresPoToken(throwable) ->
+                        "YouTube required a PO Token for this client. Retrying with another client or updating yt-dlp may help."
+                    YoutubeExtractorHelper.isSabrMissingUrl(throwable) ->
+                        "YouTube did not provide a usable download URL for this client (SABR). Retrying or updating yt-dlp may help."
+                    else ->
+                        "YouTube denied access to the media stream (HTTP 403). Please retry or update yt-dlp."
+                }
+            return ClassifiedError(
+                category = ErrorCategory.FORMAT_UNAVAILABLE,
+                userMessage = message,
+                isRetryable = true,
+                diagnosticSummary = sanitizeDiagnosticLine(raw),
+            )
+        }
+
+        if (
             lower.contains("signature solving failed") ||
                 lower.contains("n challenge solving failed") ||
                 lower.contains("js runtime") ||
@@ -338,7 +371,14 @@ object NetworkDiagnostics {
         return errorLine
             .removePrefix("ERROR:")
             .trim()
-            .replace(Regex("(cookies|authorization|token)=[^\\s&]+", RegexOption.IGNORE_CASE), "$1=[REDACTED]")
+            .replace(
+                Regex("(cookies?|authorization|access_token|id_token|refresh_token|po_token|pot_token|token|sig|signature)=[^\\s&;]+", RegexOption.IGNORE_CASE),
+                "$1=[REDACTED]",
+            )
+            .replace(
+                Regex("(cookie|authorization|x-goog-visitor-id)\\s*:\\s*[^\\r\\n]+", RegexOption.IGNORE_CASE),
+                "$1: [REDACTED]",
+            )
             .take(220)
     }
 

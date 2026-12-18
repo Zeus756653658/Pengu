@@ -15,7 +15,9 @@ import com.devrayan.pengu.App.Companion.context
 import com.devrayan.pengu.BuildConfig
 import com.devrayan.pengu.R
 import com.devrayan.pengu.util.FileUtil.getFileProvider
+import com.devrayan.pengu.util.PreferenceUtil.getBoolean
 import com.devrayan.pengu.util.PreferenceUtil.getInt
+import com.devrayan.pengu.util.PreferenceUtil.getLong
 import com.devrayan.pengu.util.PreferenceUtil.getString
 import com.devrayan.pengu.util.PreferenceUtil.updateLong
 import com.yausername.youtubedl_android.YoutubeDL
@@ -24,6 +26,7 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.regex.Pattern
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -76,6 +79,7 @@ object UpdateUtil {
         "https://api.github.com/repos/yt-dlp/yt-dlp-nightly-builds/releases/latest"
 
     private val jsonFormat = Json { ignoreUnknownKeys = true }
+    private val isYtDlpUpdating = AtomicBoolean(false)
 
     fun Release.resolvedVersion(): Version =
         name.toVersionOrNull() ?: tagName.toVersionOrNull() ?: EMPTY_VERSION
@@ -85,23 +89,64 @@ object UpdateUtil {
 
     suspend fun updateYtDlp(): YoutubeDL.UpdateStatus? =
         withContext(Dispatchers.IO) {
+            App.ensureYtDlpReady(context)
             val channel =
                 when (YT_DLP_UPDATE_CHANNEL.getInt()) {
                     YT_DLP_NIGHTLY -> YoutubeDL.UpdateChannel.NIGHTLY
                     else -> YoutubeDL.UpdateChannel.STABLE
                 }
 
-            YoutubeDL.getInstance()
-                .updateYoutubeDL(appContext = context, updateChannel = channel)
-                .also {
-                    if (it == YoutubeDL.UpdateStatus.DONE) {
-                        YoutubeDL.getInstance().version(context)?.let {
-                            PreferenceUtil.encodeString(YT_DLP_VERSION, it)
-                        }
-                    }
-                    val now = System.currentTimeMillis()
-                    YT_DLP_UPDATE_TIME.updateLong(now)
+            val updateResult =
+                runCatching {
+                    YoutubeDL.getInstance()
+                        .updateYoutubeDL(appContext = context, updateChannel = channel)
                 }
+            val status =
+                updateResult.getOrElse { err ->
+                    if (channel == YoutubeDL.UpdateChannel.STABLE) throw err
+                    Log.w(TAG, "updateYtDlp: nightly channel failed (${YoutubeExtractorHelper.redactForLog(err.message)}), falling back to stable")
+                    YoutubeDL.getInstance()
+                        .updateYoutubeDL(
+                            appContext = context,
+                            updateChannel = YoutubeDL.UpdateChannel.STABLE,
+                        )
+                }
+
+            if (status == YoutubeDL.UpdateStatus.DONE) {
+                YoutubeDL.getInstance().version(context)?.let {
+                    PreferenceUtil.encodeString(YT_DLP_VERSION, it)
+                }
+            }
+            YT_DLP_UPDATE_TIME.updateLong(System.currentTimeMillis())
+            status
+        }
+
+    suspend fun ensureAndAutoUpdateYtDlp(force: Boolean = false): YoutubeDL.UpdateStatus? =
+        withContext(Dispatchers.IO) {
+            if (!isYtDlpUpdating.compareAndSet(false, true)) return@withContext null
+            try {
+                App.ensureYtDlpReady(context)
+                val currentVersion = runCatching { YoutubeDL.getInstance().version(context) }.getOrNull()
+                val isMissing = currentVersion.isNullOrBlank()
+                if (!isMissing) {
+                    PreferenceUtil.encodeString(YT_DLP_VERSION, currentVersion!!)
+                }
+                val autoUpdateEnabled = YT_DLP_AUTO_UPDATE.getBoolean()
+                if (!force && !isMissing && !autoUpdateEnabled) return@withContext null
+
+                val networkAllowed =
+                    CELLULAR_DOWNLOAD.getBoolean() || !App.connectivityManager.isActiveNetworkMetered
+                if (!networkAllowed) return@withContext null
+
+                val updateDue =
+                    System.currentTimeMillis() >=
+                        YT_DLP_UPDATE_TIME.getLong() + YT_DLP_UPDATE_INTERVAL.getLong()
+                if (!force && !isMissing && !updateDue) return@withContext null
+
+                updateYtDlp()
+            } finally {
+                isYtDlpUpdating.set(false)
+            }
         }
 
     fun isBetaOrPreRelease(release: Release): Boolean {

@@ -128,6 +128,17 @@ class NetworkDiagnosticsTest {
     }
 
     @Test
+    fun `diagnostic summary redacts po_token and auth headers`() {
+        val classified =
+            NetworkDiagnostics.classifyError(
+                RuntimeException("ERROR: po_token=web.gvs+xyz987 Authorization: Bearer abcdef")
+            )
+        assertTrue(!classified.diagnosticSummary.contains("xyz987"))
+        assertTrue(!classified.diagnosticSummary.contains("abcdef"))
+        assertTrue(classified.diagnosticSummary.contains("[REDACTED]"))
+    }
+
+    @Test
     fun `shared okHttp builder uses system dns and retry`() {
         val client = NetworkDiagnostics.createOkHttpClientBuilder().build()
         assertEquals(Dns.SYSTEM, client.dns)
